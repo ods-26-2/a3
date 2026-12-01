@@ -23,7 +23,7 @@ from services.kafka_config import get_kafka_bootstrap_servers
 from services.risk_policy import load_policy
 from services.s1_integration import kafka_settings_from_env
 from services.alert_delivery import resolve_delivery
-from services.s3_alerts import S3AlertStore, ALERT_EVENT, valid_uuid
+from services.s3_alerts import ALERT_COMMAND_REPLY, S3AlertStore, ALERT_EVENT, valid_uuid
 
 LOGGER = logging.getLogger(__name__)
 S2_EVENT_TOPIC = 'ods.s2.event'
@@ -242,8 +242,13 @@ class A3KafkaEngine:
 	def _send_alert(self, envelope):
 		if self.alert_sender is not None:
 			return self.alert_sender(envelope)
-		return request_reply(envelope, S3_ALERT_COMMAND_TOPIC,
-			brokers=self.brokers, timeout=float(os.getenv('A3_RPC_TIMEOUT_SEC', '8')))
+		return request_reply(
+			envelope,
+			S3_ALERT_COMMAND_TOPIC,
+			reply_topic=ALERT_COMMAND_REPLY,
+			brokers=self.brokers,
+			timeout=float(os.getenv('A3_RPC_TIMEOUT_SEC', '8'))
+		)
 
 	def snapshot_violations(self):
 		rows = []
