@@ -1,40 +1,34 @@
-"""Manual, read-only connectivity diagnostics for the public Kafka IP."""
+"""Read-only Kafka connectivity diagnostics for the configured cluster."""
 import streamlit as st
-
-from services.connectivity import probe_broker
-from services.kafka_config import (PUBLIC_KAFKA_HOST, PUBLIC_KAFKA_PORTS,
-	get_kafka_bootstrap_servers)
-
+from services.connectivity import check_kafka_metadata
+from services.kafka_config import get_kafka_bootstrap_servers
 
 def render_connectivity_page():
-	st.subheader('Teste de conexão — Kafka público')
-	st.caption('Diagnóstico manual. Não consome eventos, não publica mensagens e não requer S1/S2/S3/S4 operacionais.')
-	st.info('Endereço público informado: 200.17.66.56, portas 9092 e 9093. '
-		'O endereço privado anterior (172.18.4.56) continua disponível apenas via configuração alternativa.')
-	st.write(f'**Broker padrão do A3:** `{get_kafka_bootstrap_servers() or "desabilitado"}`')
-	host = st.text_input('IP/host para diagnóstico', value=PUBLIC_KAFKA_HOST,
-		help='Usa o IP público informado. Pode ser alterado para outro host acessível.')
-	ports = st.multiselect('Portas para testar', options=list(PUBLIC_KAFKA_PORTS),
-		default=list(PUBLIC_KAFKA_PORTS))
-	if st.button('Testar conectividade (TCP + metadados Kafka)', type='primary'):
-		if not host.strip() or not ports:
-			st.error('Informe um host e selecione ao menos uma porta.')
-			return
-		for port in ports:
-			with st.spinner(f'Testando {host.strip()}:{port}...'):
-				result = probe_broker(host.strip(), port)
-			st.markdown(f'**{result.address}**')
-			if result.tcp_ok:
-				st.success(f'TCP: {result.tcp_detail}')
-			else:
-				st.error(f'TCP: {result.tcp_detail}')
-			if result.kafka_ok:
-				st.success(f'Kafka: {result.kafka_detail}')
-			else:
-				st.warning(f'Kafka: {result.kafka_detail}')
-		st.caption('TCP OK comprova somente que a porta aceitou conexão. Metadados Kafka OK indicam '
-			'que o cliente conseguiu dialogar com o broker; não comprovam tópicos, contratos ou serviços.')
-	st.markdown('**Como usar a porta 9093 no restante do A3**')
-	st.code('export A3_KAFKA_BOOTSTRAP_SERVERS=200.17.66.56:9093', language='bash')
-	st.caption('O padrão é 9092. Se a porta 9093 for a correta, reinicie o Streamlit após definir a variável. '
-		'Caso uma porta abra no TCP mas falhe em Kafka, confira segurança (TLS/SASL) e advertised.listeners no broker.')
+    st.title('Diagnóstico Kafka')
+    brokers = get_kafka_bootstrap_servers()
+    st.caption('Consulta somente metadados; não publica, consome nem cria tópicos.')
+    if not brokers:
+        st.error('A3_KAFKA_BOOTSTRAP_SERVERS não está configurada.')
+        return
+    st.write(f'**Cluster configurado:** `{brokers}`')
+    if st.button('Consultar metadados do cluster', type='primary'):
+        try:
+            from confluent_kafka.admin import AdminClient
+            from services.s1_integration import kafka_settings_from_env
+            client = AdminClient({**kafka_settings_from_env(),
+                'bootstrap.servers': brokers, 'client.id': 'a3-connectivity-check',
+                'socket.timeout.ms': 8000, 'api.version.request.timeout.ms': 8000})
+            metadata = client.list_topics(timeout=8)
+            if not metadata or not metadata.brokers:
+                st.error('O cluster não retornou metadados de brokers.')
+                return
+            st.success(f'{len(metadata.brokers)} broker(s) alcançável(is).')
+            st.write('**Tópicos de entrada do A3:**')
+            required = ('ods.s2.event', 'ods.s2.entity', 'ods.s3.alert')
+            rows = [{'Tópico': name, 'Estado': 'Disponível' if name in metadata.topics else 'Ausente'}
+                for name in required]
+            st.dataframe(rows, hide_index=True, use_container_width=True)
+            if any(row['Estado'] == 'Ausente' for row in rows):
+                st.warning('Há tópicos consumidos pelo A3 que não aparecem nos metadados. Verifique criação, ACLs e nomes.')
+        except Exception as exc:
+            st.error(f'Falha ao consultar metadados Kafka: {type(exc).__name__}: {exc}')

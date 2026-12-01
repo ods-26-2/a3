@@ -44,7 +44,7 @@ def render_zone_editor_page():
 		st.caption('É necessário que A3 e S1 compartilhem o MESMO registro de arquivos, '
 			'e que o S1 assine ods.artifact.published no mesmo broker. Publicação no Kafka não comprova aplicação pelo S1.')
 		registry = st.text_input('Diretório de registro compartilhado (A3)',
-			value=os.environ.get('A3_S1_REGISTRY_DIR', ''),
+			value=os.environ.get('A3_S1_REGISTRY_DIR', '/shared/artifacts'),
 			help='Mesmo volume que S1_REGISTRY_DIR; os caminhos internos podem ser diferentes.')
 		artifact_id = st.text_input('Artifact ID da instância S1', value=os.environ.get('A3_S1_ARTIFACT_ID', 'zones-a3'),
 			help='Deve coincidir com S1_ZONES_ARTIFACT_ID.')
@@ -59,29 +59,25 @@ def render_zone_editor_page():
 		classes_raw = st.text_input('Classes permitidas (separadas por vírgula; vazio = todas)', value='person')
 		max_occ = st.number_input('Ocupação máxima (0 = campo ausente)', value=0, min_value=0, step=1)
 		broker = st.text_input('Kafka bootstrap.servers', value=get_kafka_bootstrap_servers(),
-			help='Broker público informado: 200.17.66.56:9092 (porta alternativa: 9093). Envio manual.')
+			help='Deve ser o mesmo cluster utilizado por S1 e S2.')
 		topic = st.text_input('Tópico do anúncio (padrão 6c)', value=os.environ.get('A3_ARTIFACT_TOPIC', SCHEMA),
 			help='S1_TOPIC_ARTIFACT_PUBLISHED deve ter o mesmo nome, caso seja personalizado.')
-		publish = st.checkbox('Enviar anúncio Kafka após registrar o artefato', value=False,
-			help='Desabilitado por padrão para não consumir créditos da turma sem autorização explícita.')
-		if st.button('Registrar versão ZONES e, se habilitado, publicar no Kafka', type='primary', disabled=not zones):
+		st.warning('A homologação exige registro compartilhado e anúncio Kafka real. O A3 não considera o artefato aplicado pelo S1 apenas porque o broker confirmou a publicação.')
+		if st.button('Registrar ZONES e publicar anúncio para S1', type='primary', disabled=not zones):
 			try:
 				if not registry.strip():
-					raise ValueError('Informe o diretório compartilhado do registro')
-				if publish and not broker.strip():
-					raise ValueError('Informe o broker Kafka para enviar o anúncio')
+					raise ValueError('Configure A3_S1_REGISTRY_DIR com o registro compartilhado com S1')
+				if not broker.strip():
+					raise ValueError('Configure A3_KAFKA_BOOTSTRAP_SERVERS para publicar o anúncio')
 				classes = [c.strip() for c in classes_raw.split(',') if c.strip()] or None
 				artifact = build_artifact(camera, int(width), int(height), int(enter), int(exit_ms), classes,
 					int(max_occ) if max_occ else None)
 				result = publish_artifact(artifact, registry, artifact_id.strip(),
-					bootstrap_servers=broker.strip() if publish else None,
+					bootstrap_servers=broker.strip(),
 					topic=topic.strip(), kafka_options=kafka_settings_from_env())
 				st.session_state['a3_last_publish'] = result
 				st.success(f'Artefato {result["version"]} registrado em {result["path"]}.')
-				if result['announced']:
-					st.success('Broker Kafka confirmou a entrega. S1 ainda precisa consumir e aplicar a versão.')
-				else:
-					st.warning('Somente registro realizado: nenhum anúncio enviado ao S1.')
+				st.success('Broker Kafka confirmou a entrega do anúncio. Isso não comprova que S1 carregou e aplicou o artefato; confirme nos logs do S1.')
 			except (ValueError, OSError, RuntimeError) as error:
 				st.error(f'Falha na publicação: {error}. Se uma versão foi criada, reutilize-a no campo de reenvio.')
 		last = st.session_state.get('a3_last_publish')

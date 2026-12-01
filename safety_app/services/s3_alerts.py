@@ -350,7 +350,7 @@ class S3Client:
 
 
 class MockS3Client:
-	"""Deterministic offline S3 *simulator*. Its data never reaches live S3."""
+	"""TEST SUPPORT ONLY: offline S3 simulator; never used by the operational UI."""
 	def __init__(self, store=None):
 		self.store = store or S3AlertStore(mock=True)
 

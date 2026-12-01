@@ -5,12 +5,19 @@ services:
     ports:
       - "8501:8501"
     volumes:
-      # Mapeia dados e banco local para não perder alterações ao reiniciar o container
       - ./data:/app/data
       - ./db:/app/db
+      - ${A3_S1_REGISTRY_HOST_PATH:?Configure A3_S1_REGISTRY_HOST_PATH com o volume compartilhado com S1}:/shared/artifacts
     environment:
-      # Ajuste conforme as variáveis esperadas em services/kafka_config.py
-      - KAFKA_BOOTSTRAP_SERVERS=host.docker.internal:9092
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+      A3_KAFKA_BOOTSTRAP_SERVERS: ${A3_KAFKA_BOOTSTRAP_SERVERS:?Configure o cluster Kafka compartilhado}
+      A3_S1_REGISTRY_DIR: /shared/artifacts
+      A3_S4_HTTP_BASE_URL: ${A3_S4_HTTP_BASE_URL:?Configure a URL HTTP do S4 acessível pelo navegador}
+      A3_OPERATOR_ID: ${A3_OPERATOR_ID:-}
+      A3_PUBLISH_S3_ALERTS: ${A3_PUBLISH_S3_ALERTS:-0}
+      A3_S3_COMMANDS_EXCLUSIVE: ${A3_S3_COMMANDS_EXCLUSIVE:-0}
+      A3_KAFKA_SECURITY_PROTOCOL: ${A3_KAFKA_SECURITY_PROTOCOL:-}
+      A3_KAFKA_SASL_MECHANISM: ${A3_KAFKA_SASL_MECHANISM:-}
+      A3_KAFKA_SASL_USERNAME: ${A3_KAFKA_SASL_USERNAME:-}
+      A3_KAFKA_SASL_PASSWORD: ${A3_KAFKA_SASL_PASSWORD:-}
+      A3_KAFKA_SSL_CA_LOCATION: ${A3_KAFKA_SSL_CA_LOCATION:-}
     restart: unless-stopped

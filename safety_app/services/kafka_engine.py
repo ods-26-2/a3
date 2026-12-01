@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import threading
+from time import monotonic
 from datetime import datetime, timezone
 from dataclasses import replace
 from uuid import UUID, uuid5
@@ -86,6 +87,7 @@ class A3KafkaEngine:
 		self._last_error = None
 		self._stop = threading.Event()
 		self._thread = None
+		self._ready = threading.Event()
 
 	@property
 	def last_error(self):
@@ -99,13 +101,35 @@ class A3KafkaEngine:
 
 	def start(self):
 		if not self.brokers:
-			raise RuntimeError('Set A3_KAFKA_BOOTSTRAP_SERVERS for real S2 events')
+			raise RuntimeError('Configure A3_KAFKA_BOOTSTRAP_SERVERS; não existe modo mock no runtime.')
+		try:
+			from confluent_kafka.admin import AdminClient
+			metadata = AdminClient({**kafka_settings_from_env(),
+				'bootstrap.servers': self.brokers,
+				'client.id': 'a3-startup-preflight',
+				'socket.timeout.ms': 8000,
+				'api.version.request.timeout.ms': 8000}).list_topics(timeout=8)
+			if metadata is None or not metadata.brokers:
+				raise RuntimeError('Kafka não retornou metadados de brokers.')
+			missing = [topic for topic in (S2_EVENT_TOPIC, S2_ENTITY_TOPIC, ALERT_EVENT)
+				if topic not in metadata.topics]
+			if missing:
+				raise RuntimeError('Tópicos consumidos pelo A3 ausentes ou sem ACL de leitura: ' + ', '.join(missing))
+		except Exception as exc:
+			raise RuntimeError(f'Falha no preflight Kafka ({self.brokers}): {exc}') from exc
 		with self._lock:
 			if self._thread is not None and self._thread.is_alive():
 				return
 			self._stop.clear()
+			self._ready.clear()
 			self._thread = threading.Thread(target=self._consume_loop, name='a3-s2-consumer', daemon=True)
 			self._thread.start()
+		if not self._ready.wait(timeout=12):
+			self.stop()
+			raise TimeoutError('Consumidor A3 não obteve atribuição de partições Kafka em 12 segundos.')
+		if self.last_error:
+			self.stop()
+			raise RuntimeError(f'Consumidor A3 não iniciou: {self.last_error}')
 
 	def stop(self):
 		self._stop.set()
@@ -248,6 +272,16 @@ class A3KafkaEngine:
 			return [x.get('track_id') for x in self._entities.get(entity_id, {}).get('track_refs', [])
 				if isinstance(x, dict)]
 
+	def _process_record(self, consumer, msg):
+		try:
+			self.process_message(json.loads(msg.value()))
+		except (ValueError, TypeError, UnicodeDecodeError, KeyError) as exc:
+			self._record_error(f'Invalid S2/S3 envelope: {exc}')
+		try:
+			consumer.commit(message=msg, asynchronous=False)
+		except Exception as exc:
+			self._record_error(f'Kafka offset commit failed: {exc}')
+
 	def _consume_loop(self):
 		consumer = None
 		try:
@@ -255,8 +289,16 @@ class A3KafkaEngine:
 			consumer = Consumer({**kafka_settings_from_env(),
 				'bootstrap.servers': self.brokers,
 				'group.id': os.getenv('A3_KAFKA_CONSUMER_GROUP', 'a3-qualified-events'),
-				'auto.offset.reset': 'earliest', 'enable.auto.commit': True})
+				'auto.offset.reset': 'earliest', 'enable.auto.commit': False})
 			consumer.subscribe([S2_EVENT_TOPIC, S2_ENTITY_TOPIC, ALERT_EVENT])
+			assignment_deadline = monotonic() + 10
+			while not self._stop.is_set() and not consumer.assignment() and monotonic() < assignment_deadline:
+				pending = consumer.poll(0.2)
+				if pending is not None and not pending.error():
+					self._process_record(consumer, pending)
+			if not consumer.assignment():
+				raise TimeoutError('Kafka não atribuiu partições dos tópicos S2/S3 ao grupo A3.')
+			self._ready.set()
 			while not self._stop.is_set():
 				msg = consumer.poll(0.5)
 				if msg is None:
@@ -264,12 +306,10 @@ class A3KafkaEngine:
 				if msg.error():
 					self._record_error(msg.error())
 					continue
-				try:
-					self.process_message(json.loads(msg.value()))
-				except (ValueError, TypeError, UnicodeDecodeError, KeyError) as exc:
-					self._record_error(f'Invalid S2/S3 envelope: {exc}')
+				self._process_record(consumer, msg)
 		except Exception as exc:
 			self._record_error(exc)
+			self._ready.set()
 		finally:
 			if consumer is not None:
 				consumer.close()

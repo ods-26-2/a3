@@ -4,12 +4,12 @@ from pathlib import Path
 from unittest.mock import patch
 from uuid import UUID
 
-from services.integrated_simulator import (
+from tests.support.integrated_simulator import (
 	IntegratedEventSimulator, MockS4Boundary, build_scenario, scenario_options,
 )
 from services.clips import build_clip_query
 from services.risk_policy import demo_policy
-from services.mock_validation import get_scenarios
+from tests.support.mock_validation import get_scenarios
 
 
 class IntegratedSimulatorTests(unittest.TestCase):

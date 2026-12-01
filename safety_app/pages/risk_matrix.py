@@ -12,7 +12,6 @@ from services.risk_policy import (
 	validate_policy, policy_for_saved_zones,
 )
 from services.zones import load_zones
-from services.mock_validation import get_mock_matrix_evaluation
 
 
 def render_risk_matrix_page():
@@ -24,7 +23,7 @@ def render_risk_matrix_page():
 	except (ValueError, OSError) as exc:
 		st.error(f'Falha ao carregar a política ou zonas: {exc}')
 		return
-	st.info('A matriz inicial é uma proposta de DEMONSTRAÇÃO, não uma política oficial aprovada. Revise as regras antes do uso operacional.')
+	st.warning('O baseline exibido quando ainda não existe política salva é apenas um modelo de edição. Ele não é aceito pelo runtime operacional.')
 	st.markdown('**Zonas registradas no editor B6**')
 	zone_rows = policy_for_saved_zones(policy, zones)
 	if zone_rows:
@@ -86,7 +85,7 @@ def render_risk_matrix_page():
 				row['grade'] = int(grade)
 			validate_policy(candidate)
 			path = save_policy(candidate)
-			st.success(f'Política salva em {path}. As próximas decisões S2 usarão esta versão.')
+			st.success(f'Política salva em {path}. O runtime poderá iniciar após todas as zonas reais terem nível de risco definido.')
 			st.rerun()
 		except (ValueError, TypeError, OSError, KeyError) as exc:
 			st.error(f'Política inválida: {exc}')
@@ -94,6 +93,8 @@ def render_risk_matrix_page():
 	with st.expander('Ver política completa e agenda de risco', expanded=False):
 		st.caption('A função de decisão respeita schedules versionados no JSON da política. Não são misturados ao artefato ZONES do S1.')
 		st.json(policy)
-	st.subheader('Validação independente com os 5 cenários fictícios')
-	st.caption('São usados níveis de risco e regras de DEMONSTRAÇÃO; esses resultados não modificam a política da instalação.')
-	st.dataframe(get_mock_matrix_evaluation(), hide_index=True, use_container_width=True)
+	st.subheader('Estado da configuração operacional')
+	st.write(f"**Versão da política:** `{policy['version']}`")
+	st.write(f"**Zonas registradas:** {len(zones)}")
+	st.write(f"**Regras de decisão:** {len(policy['rules'])}")
+	st.caption('O runtime exige política salva em disco e nível de risco definido para todas as zonas reais.')
