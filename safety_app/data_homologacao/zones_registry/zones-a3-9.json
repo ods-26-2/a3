@@ -1,0 +1,99 @@
+{
+  "coordinates": "PIXELS",
+  "source_ids": [
+    "VER6"
+  ],
+  "zones": [
+    {
+      "zone_id": "a3-425f9ea89e9f45a098a610ba54ec93c1",
+      "name": "ZonaAtencao",
+      "polygon": [
+        [
+          745,
+          402
+        ],
+        [
+          1324,
+          461
+        ],
+        [
+          1388,
+          404
+        ],
+        [
+          828,
+          350
+        ]
+      ],
+      "enter_hysteresis_ms": 500,
+      "exit_hysteresis_ms": 1500,
+      "classes": [
+        "pessoa"
+      ],
+      "max_occupancy": 3
+    },
+    {
+      "zone_id": "a3-c20d0e0c0e57468ea7ad6ca40def725d",
+      "name": "ZonaProibida",
+      "polygon": [
+        [
+          1600,
+          1068
+        ],
+        [
+          748,
+          1072
+        ],
+        [
+          1040,
+          769
+        ],
+        [
+          1597,
+          772
+        ],
+        [
+          1655,
+          1062
+        ]
+      ],
+      "enter_hysteresis_ms": 500,
+      "exit_hysteresis_ms": 1500,
+      "classes": [
+        "pessoa"
+      ]
+    },
+    {
+      "zone_id": "a3-0144ccaf935b4ad6833e9850e0e53281",
+      "name": "ZonaSafe",
+      "polygon": [
+        [
+          835,
+          356
+        ],
+        [
+          555,
+          335
+        ],
+        [
+          657,
+          216
+        ],
+        [
+          874,
+          228
+        ],
+        [
+          887,
+          293
+        ]
+      ],
+      "enter_hysteresis_ms": 500,
+      "exit_hysteresis_ms": 1500,
+      "classes": [
+        "pessoa"
+      ],
+      "max_occupancy": 5
+    }
+  ]
+}

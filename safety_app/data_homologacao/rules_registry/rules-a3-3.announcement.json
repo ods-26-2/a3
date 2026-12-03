@@ -1,0 +1,18 @@
+{
+  "message_type": "event",
+  "message_id": "f38e4715-d4b7-413a-8239-679f2d04de13",
+  "schema": "ods.artifact.published",
+  "schema_version": "1.0",
+  "producer": "A3",
+  "published_at": "2026-12-03T21:34:50.185Z",
+  "payload": {
+    "artifact_id": "rules-a3",
+    "artifact_version": "rules-a3-3",
+    "kind": "RULES",
+    "owner": "A3",
+    "uri": "registry://rules-a3-3.json",
+    "hash_sha256": "5413611ab43f3ec641b0b2170e77ebc192a51a2c3486e55e84750d296d580fd4",
+    "valid_from": "2026-12-03T21:34:50.185Z",
+    "schema_version": "1.0"
+  }
+}
