@@ -2,11 +2,14 @@
 
 B6 é uma dependência externa imutável; nenhuma regra de desenho pertence ao A3.
 """
+from services.logging_config import traced, record
+from services.zone_monitoring import validate_monitoring
 import json
 import math
 import os
 import re
 from pathlib import Path
+from services.run_guard import configuration_write
 
 
 DEFAULT_STORE = Path(__file__).resolve().parents[1] / 'data' / 'zones_b6.json'
@@ -90,13 +93,18 @@ def load_zones():
 			raise ValueError('Invalid stored zone_id')
 	# Validate geometry; preserve identifiers assigned by A3.
 	clean = validate_zones(zones)
-	return [{**row, 'zone_id': zones[i]['zone_id']} for i, row in enumerate(clean)]
+	return [{**row, 'zone_id': zones[i]['zone_id'],
+		**({'monitoring': validate_monitoring(zones[i]['monitoring'])} if 'monitoring' in zones[i] else {})}
+		for i, row in enumerate(clean)]
 
 
+@traced('B6.2', 'Salvar zonas')
+@configuration_write
 def confirm_zone_config(zones):
 	clean = validate_zones(zones)
 	previous = load_zones()
 	by_name = {z['name']: z['zone_id'] for z in previous}
+	by_id = {z['zone_id']: z for z in previous}
 	used = set()
 	result = []
 	for index, zone in enumerate(clean):
@@ -108,13 +116,33 @@ def confirm_zone_config(zones):
 			candidate = f'{zone_id}-{counter}'
 			counter += 1
 		used.add(candidate)
-		result.append({'zone_id': candidate, **zone})
+		row = {'zone_id': candidate, **zone}
+		old = by_id.get(candidate)
+		# Keep explicit settings only for the same name/type and polygon, not a reused ID.
+		if old and all(old[k] == row[k] for k in ('name', 'type', 'points')) and 'monitoring' in old:
+			row['monitoring'] = old['monitoring']
+		result.append(row)
+	_write_zones(result)
+	return len(result)
+
+
+@configuration_write
+def save_zone_monitoring(expected_zones, configurations):
+	"""Persist only explicitly approved settings; detect stale geometry before writing."""
+	zones = load_zones()
+	if zones != expected_zones or set(configurations) != {z['zone_id'] for z in zones}:
+		raise ValueError('As zonas mudaram. Recarregue o editor e revise antes de salvar.')
+	result = [{**z, 'monitoring': validate_monitoring(configurations[z['zone_id']])} for z in zones]
+	_write_zones(result)
+	return result
+
+
+def _write_zones(result):
 	path = _store_path()
 	path.parent.mkdir(parents=True, exist_ok=True)
 	tmp = path.with_suffix('.tmp')
 	tmp.write_text(json.dumps({'format': 'A3_B6_ZONES_1', 'zones': result}, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 	tmp.replace(path)
-	return len(result)
 
 
 def to_s1_pixels(zones, source_id, image_width, image_height, enter_hysteresis_ms=500, exit_hysteresis_ms=1500,
@@ -148,9 +176,57 @@ def to_s1_pixels(zones, source_id, image_width, image_height, enter_hysteresis_m
 			'enter_hysteresis_ms': enter_hysteresis_ms, 'exit_hysteresis_ms': exit_hysteresis_ms}
 		if len(set(map(tuple, item['polygon']))) < 3:
 			raise ValueError(f'Zone {zone_id}: polygon collapses at selected resolution')
-		if classes:
-			item['classes'] = list(classes)
-		if max_occupancy is not None:
-			item['max_occupancy'] = max_occupancy
+		# S1 rejects max_occupancy=0. Zero is enforced by an S2 ZONE_ENTER
+		# rule, while S1 still emits positions/transitions for people.
+		if 'monitoring' in zone:
+			monitoring = validate_monitoring(zone['monitoring'])
+			item['classes'] = [monitoring['person_class']]
+			maximum = monitoring['max_people']
+			if maximum is not None and maximum > 0:
+				item['max_occupancy'] = maximum
+		else:
+			if classes:
+				item['classes'] = list(classes)
+			if max_occupancy is not None:
+				item['max_occupancy'] = max_occupancy
 		converted.append(item)
 	return {'coordinates': 'PIXELS', 'source_ids': [source_id.strip()], 'zones': converted}
+
+
+def _geometry_key(points):
+	# Same polygon independent of starting vertex and winding.
+	seq = tuple((round(p['x'], 10), round(p['y'], 10)) for p in points)
+	return min(v[i:]+v[:i] for v in (seq, seq[::-1]) for i in range(len(v)))
+
+
+@configuration_write
+def save_one_zone(expected_zones, shape, name, monitoring, *, edit_id=None):
+	"""Explicit A3 create/update, never replace the full store from a B6 export."""
+	from uuid import uuid4
+	current = load_zones()
+	if current != expected_zones:
+		raise ValueError('Zonas mudaram; recarregue antes de salvar.')
+	if not isinstance(name, str) or not name.strip():
+		raise ValueError('Informe um nome para a zona.')
+	config = validate_monitoring(monitoring)
+	row = validate_zones([{'name':name.strip(),'type':config['risk_level'],'points':shape['points']}])[0]
+	if edit_id is not None and edit_id not in {z['zone_id'] for z in current}:
+		raise ValueError('Zona selecionada não existe mais.')
+	for z in current:
+		if z['zone_id'] == edit_id: continue
+		if z['name'].casefold() == row['name'].casefold():
+			raise ValueError('Nome já cadastrado. Escolha outro ou edite a zona existente.')
+		if _geometry_key(z['points']) == _geometry_key(row['points']):
+			raise ValueError('Este polígono já está cadastrado. Desenhe outra zona ou edite a existente.')
+	row.update(zone_id=edit_id or 'a3-'+uuid4().hex, monitoring=config)
+	result = [row if z['zone_id']==edit_id else z for z in current] if edit_id else current+[row]
+	_write_zones(result)
+	return row
+
+
+@configuration_write
+def delete_one_zone(expected_zones, zone_id):
+	current=load_zones()
+	if current!=expected_zones or zone_id not in {z['zone_id'] for z in current}:
+		raise ValueError('Zonas mudaram; recarregue antes de excluir.')
+	_write_zones([z for z in current if z['zone_id']!=zone_id])

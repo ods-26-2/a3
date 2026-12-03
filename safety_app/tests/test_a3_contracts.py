@@ -24,7 +24,7 @@ class QualifyingRoutingContracts(unittest.TestCase):
 		self.assertEqual(cmd['schema'], 'ods.s2.rules.command')
 		self.assertEqual(cmd['payload']['artifact_version'], 'rules-a3-1')
 		self.assertNotIn('severity', str(cmd))
-		with patch('services.qualification_rules.request_reply', return_value={'status': 'OK'}) as mock:
+		with patch('services.qualification_rules.request_reply', return_value={'status': 'OK', 'applied_rule_ids': ['a3-entry']}) as mock:
 			self.assertEqual(send_s2_rules(RULES['rules'], 'rules-a3-1', 'broker:9092')['reply']['status'], 'OK')
 			self.assertTrue(mock.called)
 

@@ -29,3 +29,38 @@ def render_violations_chart_component(df: pd.DataFrame):
 	with tab_table:
 		st.dataframe(pivot_df.style.highlight_max(axis=0, color=PRIMARY_BLUE, subset=['Total']),
 			use_container_width=True)
+
+
+def render_registration_latency_component(df: pd.DataFrame):
+    """Separate first registration from first server-side dashboard publication."""
+    st.subheader('Latência — detecção até registro e Dashboard')
+    st.caption('Atualização automática a cada 1 segundo enquanto o Dashboard está aberto. '
+               'A primeira publicação pode incluir tempo de espera com o Dashboard fechado. '
+               'A origem é o início informado pelo S2 (ZONE_ENTER); sincronize os relógios.')
+    required = {'Tipo', 'Risco', 'Latência (ms)', 'Registro A3 (UTC)', 'Latência Dashboard (ms)', 'Primeira publicação no Dashboard (UTC)'}
+    if not required.issubset(df.columns):
+        st.info('Não há medições disponíveis nesta fonte.')
+        return
+    entries = df.loc[(df['Tipo'] == 'ZONE_ENTER') & (df['Risco'] == 'PROHIBITED')].copy()
+    st.caption(f'{len(entries)} entrada(s) proibida(s) no histórico exibido.')
+    for label, metric, time_col in (
+        ('Detecção → registro A3', 'Latência (ms)', 'Registro A3 (UTC)'),
+        ('Detecção → publicação no Dashboard', 'Latência Dashboard (ms)', 'Primeira publicação no Dashboard (UTC)'),
+    ):
+        st.markdown(f'**{label}**')
+        valid = entries.loc[entries[metric].notna()].copy()
+        st.caption(f'{len(valid)} de {len(entries)} entradas com medição válida.')
+        if valid.empty:
+            st.info('Aguardando novas entradas com medição válida; registros antigos não recebem valores retroativos.')
+            continue
+        values = valid[metric]
+        cols = st.columns(3)
+        cols[0].metric('Média', f'{values.mean():.1f} ms')
+        cols[1].metric('Mínima', f'{values.min():g} ms')
+        cols[2].metric('Máxima', f'{values.max():g} ms')
+        valid = valid.sort_values(time_col)
+        valid[metric] = valid[metric].astype(float)
+        fig = px.scatter(valid, x=time_col, y=metric, color='Nome da câmera',
+                         hover_data=['Zona (ID)', 'ID do evento'])
+        fig.update_traces(marker={'size': 9})
+        st.plotly_chart(fig, use_container_width=True, key='a3_latency_' + metric)

@@ -1,4 +1,5 @@
 """A3 client for S4 descriptors and HTTP media delivery; media never uses Kafka."""
+from services.logging_config import traced, record
 import os
 from datetime import datetime, timezone
 from urllib.parse import quote
@@ -17,6 +18,7 @@ def build_clip_query(event_id=None, clip_id=None):
         'payload': {'event_id': event_id} if event_id else {'clip_id': clip_id},
     }
 
+@traced('S4', 'ods.s4.clip.query')
 def query_s4(event_id=None, clip_id=None, brokers=None, timeout=8):
     from services.kafka_config import get_kafka_bootstrap_servers
     from services.kafka_rpc import request_reply

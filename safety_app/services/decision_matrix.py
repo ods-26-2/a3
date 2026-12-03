@@ -83,6 +83,10 @@ def evaluate_event(payload, recurrence_count=0, policy=None, context=None):
 	movement = _movement(payload, context)
 	zone_id = payload.get('zone_id')
 	risk = effective_risk(policy, zone_id, payload.get('started_at')) if zone_id else None
+	monitoring = policy['zones'].get(zone_id, {}).get('monitoring', {})
+	maximum = monitoring.get('max_people')
+	if maximum == 0:
+		risk = 'PROHIBITED'  # explicit zero capacity is not relaxed by a schedule
 
 	def result(grade, action, rule_id, reasons):
 		return Decision(grade=grade, severity=SEVERITY[grade], action=action,
@@ -104,18 +108,47 @@ def evaluate_event(payload, recurrence_count=0, policy=None, context=None):
 	if confidence < min_confidence:
 		return result(0, 'REVIEW', 'a3-low-confidence',
 			[f'Confiança {confidence:.3f} inferior ao mínimo A3 {min_confidence:.3f}.'])
+	details = payload.get('details') or {}
+	if not isinstance(details, dict):
+		details = {}
+	count = details.get('count')
+	if monitoring and event_type in ('ZONE_ENTER', 'ZONE_EXIT', 'OCCUPANCY_ABOVE', 'OCCUPANCY_BELOW', 'DWELL_EXCEEDED') and object_class != monitoring.get('person_class'):
+		return result(0, 'REVIEW', 'a3-class-mismatch', ['Classe do evento diverge da classe configurada para a zona; revise S1/S2.'])
+	if maximum == 0 and event_type == 'OCCUPANCY_BELOW':
+		return result(0, 'MONITOR', 'a3-zero-capacity-empty-allowed', ['Zona de capacidade zero deve permanecer vazia.'])
+	if maximum is not None and event_type == 'OCCUPANCY_ABOVE' and (type(count) is not int or count <= maximum):
+		return result(0, 'REVIEW', 'a3-capacity-mismatch', ['Contagem ausente ou não excede o limite configurado; revise a versão de RULES.'])
+	empty_alert = (event_type == 'OCCUPANCY_BELOW' and payload.get('class') in ('person', 'pessoa')
+		and type(count) is int and count == 0
+		and policy['zones'].get(zone_id, {}).get('alert_on_empty') is True)
+	zero_entry = (maximum == 0 and object_class == monitoring.get('person_class') and
+		(event_type == 'ZONE_ENTER' or (event_type == 'OCCUPANCY_ABOVE' and type(count) is int and count > 0)))
+	cap_exceeded = (type(maximum) is int and maximum > 0 and object_class == monitoring.get('person_class')
+		and event_type == 'OCCUPANCY_ABOVE' and type(count) is int and count > maximum)
+	dwell_exceeded = (monitoring.get('dwell_seconds', 0) > 0 and object_class == monitoring.get('person_class')
+		and event_type == 'DWELL_EXCEEDED')
+	if zero_entry:
+		return result(3, 'ALERT', f'a3-zero-capacity-{zone_id}', ['Capacidade máxima 0: presença/entrada de pessoa confirmada pelo S2.'])
 	rule = match_rule(policy, risk, event_type, object_class, movement)
-	if rule is None:
+	if rule is None and not (empty_alert or cap_exceeded or dwell_exceeded):
 		return result(0, 'REVIEW', 'a3-no-rule', ['Nenhuma regra corresponde ao contexto.'])
-	grade, action = rule['grade'], rule['action']
-	reasons = [f'Regra {rule["rule_id"]}: {risk}/{event_type}/{object_class}/{movement}.']
+	if rule is None:
+		grade, action, rule_id, reasons = 0, 'MONITOR', '', []
+	else:
+		grade, action, rule_id = rule['grade'], rule['action'], rule['rule_id']
+		reasons = [f'Regra {rule_id}: {risk}/{event_type}/{object_class}/{movement}.']
+	if cap_exceeded or dwell_exceeded:
+		grade, action = max(2, grade), 'ALERT'
+		rule_id = f'a3-zone-limit-{zone_id}'
+		reasons.append('Limite operacional configurado para a zona excedido, confirmado pelo S2.')
+	if empty_alert:
+		grade, action = max(2, grade), 'ALERT'
+		rule_id = f'a3-empty-{zone_id}'
+		reasons.append('Ocupação confirmada de 0 pessoas; mínimo de 1 pessoa exigido pela zona.')
 	if grade > 0 and recurrence_count >= policy['recurrence_escalation_after']:
 		grade = min(3, grade + 1)
 		action = 'ALERT' if grade >= 2 else action
 		reasons.append(f'Reincidência: {recurrence_count} eventos anteriores na janela.')
-	details = payload.get('details') or {}
-	if not isinstance(details, dict):
-		details = {}
 	if event_type == 'DWELL_EXCEEDED':
 		dwell = _number(details.get('dwell_s'))
 		limit = _number(details.get('max_dwell_s', details.get('threshold')))
@@ -138,4 +171,4 @@ def evaluate_event(payload, recurrence_count=0, policy=None, context=None):
 				grade = min(3, grade + 1)
 				action = 'ALERT' if grade >= 2 else action
 				reasons.append('Ocupação >= 2x a capacidade: escalonamento A3.')
-	return result(grade, action, rule['rule_id'], reasons)
+	return result(grade, action, rule_id, reasons)

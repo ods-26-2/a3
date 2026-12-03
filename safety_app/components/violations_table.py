@@ -1,4 +1,5 @@
 """A3 event table; actions navigate to live S4/S3 services."""
+import hashlib
 import pandas as pd
 import streamlit as st
 
@@ -8,11 +9,19 @@ def render_violations_table_component(df: pd.DataFrame, clips_page=None, alerts_
     df_display = df.copy()
     if 'ID do evento' not in df_display:
         df_display.insert(0, 'ID do evento', None)
-    df_display['Horário da violação'] = pd.to_datetime(
-        df_display['Horário da violação'], utc=True, errors='coerce').dt.strftime('%Y-%m-%d %H:%M:%S UTC')
+    for column in ('Horário da violação', 'Registro A3 (UTC)', 'Primeira publicação no Dashboard (UTC)'):
+        if column in df_display:
+            ts = pd.to_datetime(df_display[column], format='mixed', utc=True, errors='coerce')
+            df_display[column] = ts.dt.strftime('%Y-%m-%d %H:%M:%S.%f').str[:-3].add(' UTC').fillna('—')
+    df_display = df_display.rename(columns={'Horário da violação': 'Início S2 (UTC)'})
+    st.caption('Latência (ms) = início S2 até a primeira gravação no A3. Latência Dashboard (ms) = início S2 até a primeira disponibilização da linha pelo servidor do Dashboard (inclui espera de atualização ou abertura da página). Não mede a pintura no navegador.')
     df_display['ID do evento'] = df_display['ID do evento'].fillna('—')
+    # Reset row selection when rows change; a periodic refresh must not open a different event.
+    revision = hashlib.sha256('|'.join(df_display['ID do evento'].astype(str)).encode()).hexdigest()[:16]
     selection = st.dataframe(df_display, use_container_width=True, hide_index=True,
-        on_select='rerun', selection_mode='single-row', key='a3_selected_violation')
+        on_select='rerun', selection_mode='single-row', key='a3_selected_violation_' + revision,
+        column_config={'Latência (ms)': st.column_config.NumberColumn('Latência (ms)', format='%d ms'),
+                       'Latência Dashboard (ms)': st.column_config.NumberColumn('Latência Dashboard (ms)', format='%d ms')})
     rows = selection.selection.rows
     if rows:
         event_id = df.iloc[rows[0]].get('ID do evento')

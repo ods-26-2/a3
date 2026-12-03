@@ -17,10 +17,13 @@ from pathlib import Path
 import pandas as pd
 
 from services.decision_matrix import Decision, evaluate_event
+from services.logging_config import record
 from services.event_history import EventHistory
+from services.registration_latency import measure_registration_latency
 from services.kafka_rpc import request_reply
 from services.kafka_config import get_kafka_bootstrap_servers
 from services.risk_policy import load_policy
+from services.live_configuration import kafka_offset_reset
 from services.s1_integration import kafka_settings_from_env
 from services.alert_delivery import resolve_delivery
 from services.s3_alerts import ALERT_COMMAND_REPLY, S3AlertStore, ALERT_EVENT, valid_uuid
@@ -29,7 +32,9 @@ LOGGER = logging.getLogger(__name__)
 S2_EVENT_TOPIC = 'ods.s2.event'
 S2_ENTITY_TOPIC = 'ods.s2.entity'
 S3_ALERT_COMMAND_TOPIC = 'ods.s3.alert.command'
-DISPLAY_COLUMNS = ['ID do evento', 'Grau de violação', 'Nome da câmera', 'Horário da violação', 'Tipo']
+DISPLAY_COLUMNS = ['ID do evento', 'Grau de violação', 'Nome da câmera', 'Zona (ID)',
+	'Risco', 'Horário da violação', 'Registro A3 (UTC)', 'Latência (ms)', 'Situação da medição',
+	'Primeira publicação no Dashboard (UTC)', 'Latência Dashboard (ms)', 'Situação Dashboard', 'Tipo']
 
 
 def build_s3_alert_command(event_payload, decision, recipients=None, channels=None, delivery_policy=None):
@@ -67,12 +72,16 @@ class A3KafkaEngine:
 	"""Optional live S2 consumer with durable, deduplicated A3 event history."""
 
 	def __init__(self, brokers=None, publish_alerts=False, max_events=500, history_path=None, s3_store_path=None,
-		alert_sender=None, policy_provider=None, delivery_policy_provider=None):
+		alert_sender=None, policy_provider=None, delivery_policy_provider=None, event_filter=None):
 		self.brokers = (brokers if brokers is not None else get_kafka_bootstrap_servers()).strip()
 		self.publish_alerts = bool(publish_alerts)
 		# Optional dependency injection for strictly offline contract simulations.
 		# Defaults remain the persisted A3 policy and real Kafka request/reply.
 		self.alert_sender = alert_sender
+		self.event_filter = event_filter
+		self._assigned = False
+		self.accepted_events = 0
+		self.rejected_events = 0
 		self.policy_provider = policy_provider or load_policy
 		self.delivery_policy_provider = delivery_policy_provider
 		self.max_events = int(max_events)
@@ -96,8 +105,12 @@ class A3KafkaEngine:
 
 	def _record_error(self, error):
 		LOGGER.warning('A3 Kafka: %s', error)
+		record('A3/Kafka', 'Consumidor operacional S2/S3', error, 'WARNING')
 		with self._lock:
 			self._last_error = str(error)
+
+	def is_ready(self):
+		return bool(self._thread and self._thread.is_alive() and self._assigned and not self._stop.is_set())
 
 	def start(self):
 		if not self.brokers:
@@ -120,9 +133,12 @@ class A3KafkaEngine:
 		with self._lock:
 			if self._thread is not None and self._thread.is_alive():
 				return
+			self._last_error = None
+			self._assigned = False
+			self._ever_ready = False
 			self._stop.clear()
 			self._ready.clear()
-			self._thread = threading.Thread(target=self._consume_loop, name='a3-s2-consumer', daemon=True)
+			self._thread = threading.Thread(target=self._supervise, name='a3-s2-consumer', daemon=True)
 			self._thread.start()
 		if not self._ready.wait(timeout=12):
 			self.stop()
@@ -166,6 +182,10 @@ class A3KafkaEngine:
 			return None
 		if schema != S2_EVENT_TOPIC:
 			return None
+		if self.event_filter is not None and not self.event_filter(envelope):
+			self.rejected_events += 1
+			record('A3/S2', 'Evento fora da configuração confirmada', f'version={envelope.get("artifact_version")}; rule={payload.get("rule_id")}', 'DEBUG')
+			return None
 		event_id = payload.get('event_id')
 		try:
 			UUID(str(event_id))
@@ -175,6 +195,7 @@ class A3KafkaEngine:
 		if phase not in ('STARTED', 'UPDATED', 'ENDED') or status not in ('CONFIRMED', 'UNCERTAIN'):
 			self._record_error(f'Invalid S2 status/phase for {event_id}')
 			return None
+		self.accepted_events += 1
 		with self._lock:
 			old = self.history.get(event_id)
 			if old and old['phase'] == 'ENDED':
@@ -200,6 +221,7 @@ class A3KafkaEngine:
 				self.history.recurrence_count(eid, payload.get('started_at'),
 					policy['recurrence_window_hours'], event_id))
 			decision = evaluate_event(payload, recurrence_count=recurrence, policy=policy, context=context)
+			record('A3', 'Matriz de decisão', f'event_id={event_id}; grade={decision.grade}; action={decision.action}', 'DEBUG')
 			if (old and status == 'CONFIRMED' and decision.status == 'CONFIRMED'
 				and decision.action != 'REVIEW' and old['decision']['grade'] > decision.grade):
 				# An UPDATED confirmation must not erase a previously higher
@@ -227,7 +249,7 @@ class A3KafkaEngine:
 				reply_received = True
 				status = self.s3_store.record_reply(command['message_id'], reply=reply)
 				if status != 'CONFIRMED':
-					self._record_error(f'S3 rejected or did not confirm {event_id}: {reply}')
+					self._record_error(f'S3 rejected or did not confirm {event_id}: status={reply.get("status")}; error={reply.get("error", {}).get("code") if isinstance(reply.get("error"), dict) else "não informado"}')
 				else:
 					self.history.mark_alert_acknowledged(event_id, decision.grade)
 			except Exception as exc:
@@ -250,20 +272,37 @@ class A3KafkaEngine:
 			timeout=float(os.getenv('A3_RPC_TIMEOUT_SEC', '8'))
 		)
 
-	def snapshot_violations(self):
+	def snapshot_violations(self, *, for_dashboard=False):
 		rows = []
-		for item in self.history.recent(self.max_events):
+		items = [item for item in self.history.recent(self.max_events) if item['decision']['grade'] > 0]
+		pending = [item['event_id'] for item in items if item['dashboard_tracking'] and item['first_violation_at'] is not None and item['first_dashboard_at'] is None]
+		publication = self.history.mark_dashboard_published(pending) if for_dashboard else {}
+		for item in items:
 			decision = item['decision']
 			if decision['grade'] <= 0:
 				continue
 			sources = item['payload'].get('source_ids') or []
 			camera = sources[0] if isinstance(sources, list) and sources else item['source_id'] or '—'
+			latency, measurement = measure_registration_latency(item['started_at'], item['first_violation_at'])
+			dashboard_at = publication.get(item['event_id'], item['first_dashboard_at'])
+			dashboard_latency, dashboard_status = measure_registration_latency(item['started_at'], dashboard_at)
+			if dashboard_at is None:
+				dashboard_status = 'Não medida (histórico ou Dashboard ainda não publicado)'
+			elif measure_registration_latency(item['first_violation_at'], dashboard_at)[0] is None:
+				dashboard_latency, dashboard_status = None, 'Horário de publicação inválido / relógio divergente'
 			rows.append({'ID do evento': item['event_id'], 'Grau de violação': decision['grade'],
-				'Nome da câmera': camera, 'Horário da violação': item['started_at'],
-				'Tipo': item['event_type']})
+				'Nome da câmera': camera, 'Zona (ID)': item['zone_id'],
+				'Risco': item['first_violation_risk'] or decision.get('risk_level'),
+				'Horário da violação': item['started_at'], 'Registro A3 (UTC)': item['first_violation_at'],
+				'Latência (ms)': latency, 'Situação da medição': measurement,
+				'Primeira publicação no Dashboard (UTC)': dashboard_at, 'Latência Dashboard (ms)': dashboard_latency,
+				'Situação Dashboard': dashboard_status, 'Tipo': item['event_type']})
 		df = pd.DataFrame(rows, columns=DISPLAY_COLUMNS)
 		if not df.empty:
-			df['Horário da violação'] = pd.to_datetime(df['Horário da violação'], utc=True, errors='coerce')
+			for column in ('Horário da violação', 'Registro A3 (UTC)', 'Primeira publicação no Dashboard (UTC)'):
+				df[column] = pd.to_datetime(df[column], format='mixed', utc=True, errors='coerce')
+			df['Latência (ms)'] = df['Latência (ms)'].astype('Int64')
+			df['Latência Dashboard (ms)'] = df['Latência Dashboard (ms)'].astype('Int64')
 		return df
 
 	def snapshot_decisions(self):
@@ -279,13 +318,31 @@ class A3KafkaEngine:
 
 	def _process_record(self, consumer, msg):
 		try:
-			self.process_message(json.loads(msg.value()))
-		except (ValueError, TypeError, UnicodeDecodeError, KeyError) as exc:
-			self._record_error(f'Invalid S2/S3 envelope: {exc}')
-		try:
-			consumer.commit(message=msg, asynchronous=False)
-		except Exception as exc:
-			self._record_error(f'Kafka offset commit failed: {exc}')
+			envelope = json.loads(msg.value())
+		except (ValueError, TypeError, UnicodeDecodeError) as exc:
+			self._record_error(f'Invalid JSON: {exc}')
+		else:
+			# Invalid wire data can be rejected; processing/database/configuration failures must not advance offsets.
+			if isinstance(envelope, dict) and envelope.get('schema') == S2_EVENT_TOPIC and isinstance(envelope.get('payload'), dict):
+				confidence = envelope['payload'].get('confidence')
+				if isinstance(confidence, bool) or not isinstance(confidence, (int,float)) or not 0 <= confidence <= 1:
+					self._record_error('Invalid S2 confidence; record rejected')
+				else:
+					self.process_message(envelope)
+			else:
+				self.process_message(envelope)
+		result = consumer.commit(message=msg, asynchronous=False)
+		if result and any(getattr(p, 'error', None) for p in result):
+			raise RuntimeError('Kafka rejected offset commit')
+
+	def _supervise(self):
+		while not self._stop.is_set():
+			self._consume_loop()
+			if self._stop.is_set() or not getattr(self, '_ever_ready', False):
+				return
+			if self._stop.wait(2):
+				return
+			record('A3/Kafka', 'Recuperação do consumidor', 'Reconectando a partir dos offsets confirmados', 'WARNING')
 
 	def _consume_loop(self):
 		consumer = None
@@ -293,8 +350,8 @@ class A3KafkaEngine:
 			from confluent_kafka import Consumer
 			consumer = Consumer({**kafka_settings_from_env(),
 				'bootstrap.servers': self.brokers,
-				'group.id': os.getenv('A3_KAFKA_CONSUMER_GROUP', 'a3-qualified-events'),
-				'auto.offset.reset': 'earliest', 'enable.auto.commit': False})
+				'group.id': os.getenv('A3_KAFKA_CONSUMER_GROUP', 'a3-ver6-homologacao-live-v1'),
+				'auto.offset.reset': kafka_offset_reset(), 'enable.auto.commit': False, 'enable.auto.offset.store': False, 'allow.auto.create.topics': False})
 			consumer.subscribe([S2_EVENT_TOPIC, S2_ENTITY_TOPIC, ALERT_EVENT])
 			assignment_deadline = monotonic() + 10
 			while not self._stop.is_set() and not consumer.assignment() and monotonic() < assignment_deadline:
@@ -303,9 +360,14 @@ class A3KafkaEngine:
 					self._process_record(consumer, pending)
 			if not consumer.assignment():
 				raise TimeoutError('Kafka não atribuiu partições dos tópicos S2/S3 ao grupo A3.')
+			self._assigned = True
+			self._ever_ready = True
+			with self._lock:
+				self._last_error = None
 			self._ready.set()
 			while not self._stop.is_set():
 				msg = consumer.poll(0.5)
+				self._assigned = bool(consumer.assignment())
 				if msg is None:
 					continue
 				if msg.error():
@@ -316,5 +378,6 @@ class A3KafkaEngine:
 			self._record_error(exc)
 			self._ready.set()
 		finally:
+			self._assigned = False
 			if consumer is not None:
 				consumer.close()

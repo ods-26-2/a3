@@ -37,7 +37,8 @@ class CorrelatedKafkaRPC(unittest.TestCase):
 		class FakeProducer:
 			def __init__(self, opts):
 				self.opts = opts
-			def produce(self, topic, value):
+			def produce(self, topic, value, on_delivery):
+				on_delivery(None, None)
 				request = json.loads(value)
 				requests.append((topic, request))
 				queue.extend([

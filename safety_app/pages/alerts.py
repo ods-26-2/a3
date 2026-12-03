@@ -1,17 +1,29 @@
-"""Live A3/S3 alert operations; no local S3 simulator is exposed."""
+"""Live A3/S3 alert operations. No example recipients or synthetic alert state."""
 import os
 from datetime import datetime, timezone, timedelta
 import pandas as pd
+from services.logging_config import record
 import streamlit as st
 
 from components.b6_alert_console import render_b6_alert_console
-from services.alert_delivery import CHANNELS, load_delivery_policy, save_delivery_policy
+from services.alert_delivery import CHANNELS, delivery_path, save_delivery_policy, validate_delivery_policy
+from services.live_configuration import load_live_delivery_policy, empty_delivery_draft, reject_demo_version
 from services.s3_alerts import ALERT_STATES, SEVERITIES, S3Client, build_alert_action_command, valid_uuid
+
 
 def _render_route_editor():
     with st.expander('Destinatários e canais por grau da matriz', expanded=False):
-        st.caption('Configuração A3 dos comandos contextuais enviados ao S3.')
-        policy = load_delivery_policy()
+        st.caption('Configuração A3 dos comandos contextuais enviados ao S3. Esses comandos permanecem desabilitados na entrega de homologação.')
+        try:
+            exists = delivery_path().is_file()
+            policy = load_live_delivery_policy() if exists else empty_delivery_draft()
+        except (ValueError, OSError) as exc:
+            record('S3', 'alerts', f"{type(exc).__name__}: {exc}", "ERROR")
+            st.error(f'Configuração de destinatários inválida: {exc}')
+            st.info('Corrija ou arquive o arquivo antes de editar. Nenhum destinatário será assumido.')
+            return
+        if not exists:
+            st.info('Nenhum destinatário configurado. Informe somente usuários, grupos ou papéis autorizados pelo S3.')
         with st.form('a3_delivery_editor'):
             version = st.text_input('Versão da configuração', value=policy['version'])
             routes = []
@@ -25,14 +37,21 @@ def _render_route_editor():
                 routes.append({'grade': grade,
                     'recipients': [v.strip() for v in recipients.split(',') if v.strip()],
                     'channels': channels})
+            confirmed = st.checkbox('Confirmei os destinatários e canais com o responsável pelo S3.')
             submit = st.form_submit_button('Validar e salvar destinatários/canais', type='primary')
         if submit:
             try:
-                location = save_delivery_policy({'version': version.strip(), 'routes': routes})
+                if not confirmed:
+                    raise ValueError('Confirme os destinatários e canais antes de salvar.')
+                candidate = {'version': version.strip(), 'routes': routes}
+                reject_demo_version(validate_delivery_policy(candidate))
+                location = save_delivery_policy(candidate)
                 st.success(f'Política salva em {location}.')
                 st.rerun()
             except (ValueError, OSError) as exc:
+                record('S3', 'alerts', f"{type(exc).__name__}: {exc}", "ERROR")
                 st.error(str(exc))
+
 
 def _display_rows(alerts):
     return pd.DataFrame([{
@@ -42,6 +61,7 @@ def _display_rows(alerts):
         'Destinatários': ', '.join(a.get('recipients') or []),
         'Canais': ', '.join(a.get('channels') or []),
     } for a in alerts])
+
 
 def _handle_b6_action(result, alerts, client, clips_page, operator):
     if not isinstance(result, dict) or not result.get('request_id'):
@@ -82,6 +102,7 @@ def _handle_b6_action(result, alerts, client, clips_page, operator):
             client.action(command)
             sent += 1
         except Exception as exc:
+            record('S3', 'alerts', f"{type(exc).__name__}: {exc}", "ERROR")
             failures.append(f"{alert['alert_id']}: {exc}")
     if sent:
         st.success(f'{sent} ação(ões) confirmada(s) pelo S3.')
@@ -89,13 +110,14 @@ def _handle_b6_action(result, alerts, client, clips_page, operator):
         st.error('; '.join(failures))
         st.caption('Em caso de timeout, consulte o histórico antes de tentar novamente.')
 
+
 def render_alerts_page(engine=None, clips_page=None):
     st.title('Alertas e encaminhamento · A3 / S3')
-    st.caption('A3 decide risco, gravidade, destinatários e canais; S3 cria, entrega e mantém o histórico oficial.')
-    if engine is None:
-        st.error('Consumidor Kafka indisponível. Ações S3 foram bloqueadas.')
-        return
+    st.caption('Os estados e o histórico dos alertas são fornecidos pelo S3.')
     _render_route_editor()
+    if engine is None:
+        st.info('Consumidor Kafka indisponível. Consulta e ações S3 bloqueadas.')
+        return
     store = engine.s3_store
     client = S3Client(brokers=engine.brokers, store=store)
     with st.form('a3_alert_filters'):
@@ -116,6 +138,8 @@ def render_alerts_page(engine=None, clips_page=None):
     selected_severity = severity if severity != 'Todas' else None
     if query:
         st.session_state['a3_alert_event_id'] = event_id.strip()
+        # Reset old pagination when a new query is started.
+        st.session_state.pop('a3_s3_next_from_at', None)
         try:
             if event_id.strip():
                 data = client.history_by_event(event_id.strip(), limit=int(limit), max_pages=10)
@@ -131,6 +155,7 @@ def render_alerts_page(engine=None, clips_page=None):
                 st.session_state['a3_s3_next_from_at'] = data['next_from_at']
                 st.success(f"S3 retornou {len(data['alerts'])} alerta(s).")
         except Exception as exc:
+            record('S3', 'alerts', f"{type(exc).__name__}: {exc}", "ERROR")
             st.error(f'Consulta ao S3 não confirmada: {exc}')
     if st.session_state.get('a3_s3_next_from_at'):
         if st.button('Buscar próxima página do histórico S3'):
@@ -140,20 +165,21 @@ def render_alerts_page(engine=None, clips_page=None):
                 st.session_state['a3_s3_next_from_at'] = data['next_from_at']
                 st.success(f"S3 retornou mais {len(data['alerts'])} alerta(s).")
             except Exception as exc:
+                record('S3', 'alerts', f"{type(exc).__name__}: {exc}", "ERROR")
                 st.error(str(exc))
     alerts = store.list_alerts(event_id=event_id.strip() or None,
         state=selected_state, severity=selected_severity, limit=int(limit))
     operator = st.text_input('Identificador do operador', value=os.getenv('A3_OPERATOR_ID', ''),
         key='a3_s3_action_actor', placeholder='user:<id>')
     st.subheader('Console de Alertas — B6.3')
-    st.caption('O B6 apresenta os alertas e emite callbacks. O A3 encaminha as ações ao S3; o estado oficial vem do S3.')
-    callback = render_b6_alert_console(alerts)
-    _handle_b6_action(callback, alerts, client, clips_page, operator.strip())
-    with st.expander('Histórico projetado localmente a partir de eventos/respostas S3'):
-        if alerts:
+    st.caption('O histórico do broker compartilhado pode incluir ocorrências de outras aplicações. Utilize o ID do evento para uma consulta específica.')
+    if alerts:
+        callback = render_b6_alert_console(alerts)
+        _handle_b6_action(callback, alerts, client, clips_page, operator.strip())
+        with st.expander('Histórico projetado localmente a partir de eventos/respostas S3'):
             st.dataframe(_display_rows(alerts), use_container_width=True, hide_index=True)
-        else:
-            st.info('Nenhum alerta recebido do S3 para os filtros selecionados.')
+    else:
+        st.info('Nenhum alerta recebido do S3 para os filtros selecionados.')
     requests = store.list_requests(event_id=event_id.strip() or None, limit=int(limit))
     st.subheader('Comandos enviados e respostas S3')
     if requests:

@@ -1,5 +1,7 @@
 # Testes automatizados — A3
 
+> **Atualização 02/12/2026:** consulte `GUIA_OPERACIONAL_VER6.md` na raiz do pacote para os procedimentos e testes vigentes. O conteúdo abaixo é histórico; os controles START/STOP e diagnóstico/logs já estão integrados na interface.
+
 A suíte contém testes unitários, testes de contratos internos e simulações isoladas utilizadas exclusivamente para validar a lógica do A3. As simulações não fazem parte da interface operacional e não substituem a homologação com os serviços reais.
 
 ## Execução
@@ -7,7 +9,7 @@ A suíte contém testes unitários, testes de contratos internos e simulações 
 A partir de `safety_app/`:
 
 ```bash
-python -m pytest -q
+python -m unittest discover -s tests -v
 ```
 
 ## Escopo existente
@@ -21,18 +23,14 @@ python -m pytest -q
 
 ## Resultado desta revisão
 
-Na revisão preparada a partir do A3 `2c22c5c`:
-
-- `96 passed`;
-- `53 subtests passed`;
-- execução em aproximadamente 2 segundos no ambiente de preparação.
+Na revisão atual, 156 testes unittest aprovados (0 falhas, 0 erros). Inclui o registro HTTP real em loopback, hash, limite, não redirecionamento, falhas e reenvio, versionamento concorrente, descoberta GCE simulada e teste do script de deploy com Docker simulado.
 
 Os testes usam doubles/mocks em fronteiras de rede quando o objetivo é validar lógica local. **Não houve conexão real com Kafka, S1, S2, S3, S4 ou Jetson nesta execução.**
 
 ## Validações operacionais ainda necessárias
 
 1. Kafka compartilhado acessível, com `ods.s2.event`, `ods.s2.entity` e `ods.s3.alert` provisionados e ACLs adequadas.
-2. S1 lendo o mesmo registro compartilhado no qual A3 grava o artefato ZONES.
+2. S1 atualizado autorizando o prefixo HTTP do A3, baixando e aplicando a versão ZONES na sessão correta.
 3. S2 consumindo as saídas S1 e publicando `ods.s2.event`/`ods.s2.entity`.
 4. S3 respondendo aos comandos e consultas quando essas operações forem habilitadas.
 5. S4 respondendo à consulta Kafka e entregando o arquivo pela API HTTP.

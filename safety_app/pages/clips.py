@@ -1,4 +1,5 @@
 """Live S4 clip lookup. No fixtures or local demo media are exposed."""
+from services.logging_config import record
 import streamlit as st
 from services.clips import query_s4, playable_url, s4_media_url
 from components.b6_video_player import render_b6_video_player
@@ -26,6 +27,7 @@ def render_clips_page():
                 with st.spinner('Consultando S4 pelo Kafka...'):
                     st.session_state['a3_s4_clips'] = query_s4(event_id=event_id)
             except Exception as exc:
+                record('S4', 'clips', f"{type(exc).__name__}: {exc}", "ERROR")
                 st.error(f'Consulta S4 não confirmada: {exc}')
     if st.session_state.get('a3_clips_for') != event_id:
         st.info('Informe um event_id e consulte os clipes.')
@@ -50,4 +52,5 @@ def render_clips_page():
             url = s4_media_url(clip)
         render_b6_video_player(url)
     except (ValueError, RuntimeError) as exc:
+        record('S4', 'clips', f"{type(exc).__name__}: {exc}", "ERROR")
         st.error(f'Não foi possível obter a mídia do S4: {exc}')

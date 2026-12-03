@@ -1,0 +1,18 @@
+{
+  "message_type": "event",
+  "message_id": "b3b75de6-bcf0-40e5-9244-3bbc8c5d5131",
+  "schema": "ods.artifact.published",
+  "schema_version": "1.0",
+  "producer": "A3",
+  "published_at": "2026-12-03T21:34:48.434Z",
+  "payload": {
+    "artifact_id": "zones-a3",
+    "artifact_version": "zones-a3-7",
+    "kind": "ZONES",
+    "owner": "A3",
+    "uri": "http://10.158.0.3:8502/zones/zones-a3-7.json",
+    "hash_sha256": "3ad979e8b3fd490c5692d7a3ba8670e0199d86dd88f7c02ce27ceaaea625a50f",
+    "valid_from": "2026-12-03T21:34:48.434Z",
+    "schema_version": "1.0"
+  }
+}

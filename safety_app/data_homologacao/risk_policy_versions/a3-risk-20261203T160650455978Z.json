@@ -1,0 +1,291 @@
+{
+  "format": "A3_RISK_POLICY_1",
+  "version": "a3-risk-20261203T160650455978Z",
+  "timezone": "America/Sao_Paulo",
+  "recurrence_window_hours": 24,
+  "recurrence_escalation_after": 1,
+  "min_decision_confidence": 0.8,
+  "zones": {
+    "a3-zona_safe-1": {
+      "risk_level": "ATTENTION",
+      "monitoring": {
+        "risk_level": "ATTENTION",
+        "max_people": 3,
+        "dwell_seconds": 10,
+        "person_class": "pessoa"
+      }
+    },
+    "a3-zona_safe-2": {
+      "risk_level": "PROHIBITED",
+      "monitoring": {
+        "risk_level": "PROHIBITED",
+        "max_people": 0,
+        "dwell_seconds": 0,
+        "person_class": "pessoa"
+      }
+    },
+    "a3-zona_safe-3": {
+      "risk_level": "SAFE",
+      "monitoring": {
+        "risk_level": "SAFE",
+        "max_people": 5,
+        "dwell_seconds": 30,
+        "person_class": "pessoa"
+      }
+    },
+    "a3-747406e1e3df48eab4a013feda833e14": {
+      "risk_level": "ATTENTION",
+      "monitoring": {
+        "risk_level": "ATTENTION",
+        "max_people": 3,
+        "dwell_seconds": 10,
+        "person_class": "pessoa"
+      }
+    },
+    "a3-ebf5b7d303cd4221a4c0f64433cd35c4": {
+      "risk_level": "PROHIBITED",
+      "monitoring": {
+        "risk_level": "PROHIBITED",
+        "max_people": 0,
+        "dwell_seconds": 0,
+        "person_class": "pessoa"
+      }
+    },
+    "a3-539ad0f29f6b49bda5e9889d5c3982b2": {
+      "risk_level": "SAFE",
+      "monitoring": {
+        "risk_level": "SAFE",
+        "max_people": 5,
+        "dwell_seconds": 200,
+        "person_class": "pessoa"
+      }
+    }
+  },
+  "rules": [
+    {
+      "rule_id": "a3-safe-zone_enter",
+      "risk_level": "SAFE",
+      "event_type": "ZONE_ENTER",
+      "object_class": "*",
+      "movement": "*",
+      "grade": 0,
+      "action": "MONITOR"
+    },
+    {
+      "rule_id": "a3-safe-zone_exit",
+      "risk_level": "SAFE",
+      "event_type": "ZONE_EXIT",
+      "object_class": "*",
+      "movement": "*",
+      "grade": 0,
+      "action": "MONITOR"
+    },
+    {
+      "rule_id": "a3-safe-dwell_exceeded",
+      "risk_level": "SAFE",
+      "event_type": "DWELL_EXCEEDED",
+      "object_class": "*",
+      "movement": "*",
+      "grade": 0,
+      "action": "MONITOR"
+    },
+    {
+      "rule_id": "a3-safe-occupancy_above",
+      "risk_level": "SAFE",
+      "event_type": "OCCUPANCY_ABOVE",
+      "object_class": "*",
+      "movement": "*",
+      "grade": 0,
+      "action": "MONITOR"
+    },
+    {
+      "rule_id": "a3-safe-occupancy_below",
+      "risk_level": "SAFE",
+      "event_type": "OCCUPANCY_BELOW",
+      "object_class": "*",
+      "movement": "*",
+      "grade": 0,
+      "action": "MONITOR"
+    },
+    {
+      "rule_id": "a3-safe-ppe_non_compliant",
+      "risk_level": "SAFE",
+      "event_type": "PPE_NON_COMPLIANT",
+      "object_class": "*",
+      "movement": "*",
+      "grade": 1,
+      "action": "REGISTER"
+    },
+    {
+      "rule_id": "a3-safe-object_stationary",
+      "risk_level": "SAFE",
+      "event_type": "OBJECT_STATIONARY",
+      "object_class": "*",
+      "movement": "*",
+      "grade": 0,
+      "action": "MONITOR"
+    },
+    {
+      "rule_id": "a3-safe-cross_camera_match",
+      "risk_level": "SAFE",
+      "event_type": "CROSS_CAMERA_MATCH",
+      "object_class": "*",
+      "movement": "*",
+      "grade": 0,
+      "action": "MONITOR"
+    },
+    {
+      "rule_id": "a3-attention-zone_enter",
+      "risk_level": "ATTENTION",
+      "event_type": "ZONE_ENTER",
+      "object_class": "*",
+      "movement": "*",
+      "grade": 1,
+      "action": "REGISTER"
+    },
+    {
+      "rule_id": "a3-attention-zone_exit",
+      "risk_level": "ATTENTION",
+      "event_type": "ZONE_EXIT",
+      "object_class": "*",
+      "movement": "*",
+      "grade": 0,
+      "action": "MONITOR"
+    },
+    {
+      "rule_id": "a3-attention-dwell_exceeded",
+      "risk_level": "ATTENTION",
+      "event_type": "DWELL_EXCEEDED",
+      "object_class": "*",
+      "movement": "*",
+      "grade": 2,
+      "action": "ALERT"
+    },
+    {
+      "rule_id": "a3-attention-occupancy_above",
+      "risk_level": "ATTENTION",
+      "event_type": "OCCUPANCY_ABOVE",
+      "object_class": "*",
+      "movement": "*",
+      "grade": 2,
+      "action": "ALERT"
+    },
+    {
+      "rule_id": "a3-attention-occupancy_below",
+      "risk_level": "ATTENTION",
+      "event_type": "OCCUPANCY_BELOW",
+      "object_class": "*",
+      "movement": "*",
+      "grade": 0,
+      "action": "MONITOR"
+    },
+    {
+      "rule_id": "a3-attention-ppe_non_compliant",
+      "risk_level": "ATTENTION",
+      "event_type": "PPE_NON_COMPLIANT",
+      "object_class": "*",
+      "movement": "*",
+      "grade": 2,
+      "action": "ALERT"
+    },
+    {
+      "rule_id": "a3-attention-object_stationary",
+      "risk_level": "ATTENTION",
+      "event_type": "OBJECT_STATIONARY",
+      "object_class": "*",
+      "movement": "*",
+      "grade": 1,
+      "action": "REGISTER"
+    },
+    {
+      "rule_id": "a3-attention-cross_camera_match",
+      "risk_level": "ATTENTION",
+      "event_type": "CROSS_CAMERA_MATCH",
+      "object_class": "*",
+      "movement": "*",
+      "grade": 0,
+      "action": "MONITOR"
+    },
+    {
+      "rule_id": "a3-prohibited-zone_enter",
+      "risk_level": "PROHIBITED",
+      "event_type": "ZONE_ENTER",
+      "object_class": "*",
+      "movement": "*",
+      "grade": 3,
+      "action": "ALERT"
+    },
+    {
+      "rule_id": "a3-prohibited-zone_exit",
+      "risk_level": "PROHIBITED",
+      "event_type": "ZONE_EXIT",
+      "object_class": "*",
+      "movement": "*",
+      "grade": 0,
+      "action": "MONITOR"
+    },
+    {
+      "rule_id": "a3-prohibited-dwell_exceeded",
+      "risk_level": "PROHIBITED",
+      "event_type": "DWELL_EXCEEDED",
+      "object_class": "*",
+      "movement": "*",
+      "grade": 3,
+      "action": "ALERT"
+    },
+    {
+      "rule_id": "a3-prohibited-occupancy_above",
+      "risk_level": "PROHIBITED",
+      "event_type": "OCCUPANCY_ABOVE",
+      "object_class": "*",
+      "movement": "*",
+      "grade": 3,
+      "action": "ALERT"
+    },
+    {
+      "rule_id": "a3-prohibited-occupancy_below",
+      "risk_level": "PROHIBITED",
+      "event_type": "OCCUPANCY_BELOW",
+      "object_class": "*",
+      "movement": "*",
+      "grade": 0,
+      "action": "MONITOR"
+    },
+    {
+      "rule_id": "a3-prohibited-ppe_non_compliant",
+      "risk_level": "PROHIBITED",
+      "event_type": "PPE_NON_COMPLIANT",
+      "object_class": "*",
+      "movement": "*",
+      "grade": 3,
+      "action": "ALERT"
+    },
+    {
+      "rule_id": "a3-prohibited-object_stationary",
+      "risk_level": "PROHIBITED",
+      "event_type": "OBJECT_STATIONARY",
+      "object_class": "*",
+      "movement": "*",
+      "grade": 3,
+      "action": "ALERT"
+    },
+    {
+      "rule_id": "a3-prohibited-cross_camera_match",
+      "risk_level": "PROHIBITED",
+      "event_type": "CROSS_CAMERA_MATCH",
+      "object_class": "*",
+      "movement": "*",
+      "grade": 0,
+      "action": "MONITOR"
+    },
+    {
+      "rule_id": "a3-attention-vehicle-entry",
+      "risk_level": "ATTENTION",
+      "event_type": "ZONE_ENTER",
+      "object_class": "vehicle",
+      "movement": "ENTER",
+      "grade": 2,
+      "action": "ALERT"
+    }
+  ]
+}

@@ -1,19 +1,23 @@
-"""A3 live dashboard: its only source is the S2/S3 Kafka projection."""
+"""Operational dashboard; only the S2 Kafka projection feeds the charts."""
 import pandas as pd
 import streamlit as st
 
 from components.violations_table import render_violations_table_component
-from components.violations_chart import render_violations_chart_component
+from components.violations_chart import render_violations_chart_component, render_registration_latency_component
+
 
 def render_dashboard_page(df_violations: pd.DataFrame, clips_page=None,
         matrix_audit=None, alerts_page=None):
-    st.info('Eventos reais recebidos de S2 pelo Kafka e classificados pela matriz A3. '
-            'O A3 não consome diretamente as saídas S1: o S2 consome essas mensagens e publica ods.s2.event/ods.s2.entity.')
+    st.title('Monitoramento de zonas de risco')
+    st.caption('Ocorrências recebidas do S2 via Kafka e classificadas pela matriz A3.')
     if df_violations.empty:
-        st.warning('Nenhuma violação qualificada foi recebida do S2.')
+        st.info('Nenhuma violação qualificada disponível no histórico local. Aguardando eventos do S2.')
     else:
         render_violations_table_component(df_violations, clips_page=clips_page,
             alerts_page=alerts_page)
+    render_registration_latency_component(df_violations)
+    if not df_violations.empty:
+        render_violations_chart_component(df_violations)
     if matrix_audit:
         with st.expander('Auditoria de decisões S2 → A3', expanded=False):
             rows = [{'event_id': event_id,
@@ -23,5 +27,3 @@ def render_dashboard_page(df_violations: pd.DataFrame, clips_page=None,
                 'motivos': '; '.join(decision.get('reasons', []))}
                 for event_id, decision in matrix_audit.items()]
             st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
-    st.divider()
-    render_violations_chart_component(df_violations)

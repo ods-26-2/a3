@@ -349,7 +349,8 @@ class S3DeepIntegrationTests(unittest.TestCase):
 		class Producer:
 			def __init__(self, settings):
 				self.settings = settings
-			def produce(self, topic, body):
+			def produce(self, topic, body, on_delivery):
+				on_delivery(None, None)
 				command = json.loads(body)
 				sent.append((topic, command))
 				for producer, correlation, answer in [

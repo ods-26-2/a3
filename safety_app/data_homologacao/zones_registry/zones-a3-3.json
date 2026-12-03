@@ -1,0 +1,36 @@
+{
+  "coordinates": "PIXELS",
+  "source_ids": [
+    "VER6"
+  ],
+  "zones": [
+    {
+      "zone_id": "a3-zona_faixa-1",
+      "name": "Zona_Faixa 1",
+      "polygon": [
+        [
+          731,
+          401
+        ],
+        [
+          821,
+          360
+        ],
+        [
+          1382,
+          402
+        ],
+        [
+          1320,
+          468
+        ]
+      ],
+      "enter_hysteresis_ms": 500,
+      "exit_hysteresis_ms": 1500,
+      "classes": [
+        "pessoa"
+      ],
+      "max_occupancy": 4
+    }
+  ]
+}
