@@ -1,0 +1,67 @@
+services:
+  app:
+    build: .
+    container_name: a3_monitoring_app
+    depends_on:
+      registry:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=3).close()"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 10s
+    ports:
+      - "8501:8501"
+    volumes:
+      - ${A3_DATA_HOST_PATH:-./data_homologacao}:/app/data
+      - ./videos:/app/videos:ro
+      - ./logs:/app/logs
+      - ${A3_DB_HOST_PATH:-./db_homologacao}:/app/db
+    environment:
+      A3_KAFKA_BOOTSTRAP_SERVERS: ${A3_KAFKA_BOOTSTRAP_SERVERS:?Configure o cluster Kafka compartilhado}
+      A3_ZONES_MODE: ${A3_ZONES_MODE:-http}
+      A3_HTTP_ZONES_DIR: /app/data/zones_registry
+      A3_REGISTRY_BASE_URL: ${A3_REGISTRY_BASE_URL:-http://localhost:8502}
+      A3_VIDEO_DIR: /app/videos
+      A3_LOG_DIR: /app/logs
+      A3_REGISTRY_INTERNAL_URL: http://registry:8502
+      A3_S1_REGISTRY_DIR: ""
+      A3_MANUAL_ZONES_DIR: /app/data/zones_exports
+      A3_S1_ARTIFACT_ID: ${A3_S1_ARTIFACT_ID:-zones-a3}
+      A3_ZONES_NEXT_VERSION: ${A3_ZONES_NEXT_VERSION:-zones-a3-3}
+      A3_SOURCE_ID: ${A3_SOURCE_ID:-VER6}
+      A3_ARTIFACT_TOPIC: ${A3_ARTIFACT_TOPIC:-ods.artifact.published}
+      A3_SHARED_REGISTRY_DIR: ${A3_SHARED_REGISTRY_DIR:-}
+      A3_S1_KAFKA_GROUP_ID: ${A3_S1_KAFKA_GROUP_ID:-S1-zonas-a3}
+      A3_S2_KAFKA_GROUP_ID: ${A3_S2_KAFKA_GROUP_ID:-ods-s2-consumer}
+      A3_KAFKA_CONSUMER_GROUP: ${A3_KAFKA_CONSUMER_GROUP:-a3-ver6-homologacao-live-v1}
+      A3_KAFKA_AUTO_OFFSET_RESET: ${A3_KAFKA_AUTO_OFFSET_RESET:-latest}
+      A3_S4_HTTP_BASE_URL: ${A3_S4_HTTP_BASE_URL:?Configure a URL HTTP do S4 acessível pelo navegador}
+      A3_OPERATOR_ID: ${A3_OPERATOR_ID:-}
+      A3_PUBLISH_S3_ALERTS: ${A3_PUBLISH_S3_ALERTS:-0}
+      A3_S3_COMMANDS_EXCLUSIVE: ${A3_S3_COMMANDS_EXCLUSIVE:-0}
+      A3_KAFKA_SECURITY_PROTOCOL: ${A3_KAFKA_SECURITY_PROTOCOL:-}
+      A3_KAFKA_SASL_MECHANISM: ${A3_KAFKA_SASL_MECHANISM:-}
+      A3_KAFKA_SASL_USERNAME: ${A3_KAFKA_SASL_USERNAME:-}
+      A3_KAFKA_SASL_PASSWORD: ${A3_KAFKA_SASL_PASSWORD:-}
+      A3_KAFKA_SSL_CA_LOCATION: ${A3_KAFKA_SSL_CA_LOCATION:-}
+    restart: unless-stopped
+  registry:
+    build: .
+    command: ["python", "-m", "services.artifact_http"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8502/healthz', timeout=3).close()"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 5s
+    ports:
+      - "${A3_REGISTRY_BIND:-127.0.0.1}:8502:8502"
+    volumes:
+      - ${A3_DATA_HOST_PATH:-./data_homologacao}:/app/data:ro
+      - ./logs:/app/logs
+    environment:
+      A3_LOG_DIR: /app/logs
+      A3_HTTP_ZONES_DIR: /app/data/zones_registry
+    restart: unless-stopped
