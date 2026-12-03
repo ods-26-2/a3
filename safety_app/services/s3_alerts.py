@@ -18,6 +18,9 @@ ALERT_COMMAND = 'ods.s3.alert.command'
 ALERT_ACTION = 'ods.s3.alert_action.command'
 ALERT_EVENT = 'ods.s3.alert'
 ALERT_QUERY = 'ods.s3.alerts.query'
+ALERT_COMMAND_REPLY = 'ods.s3.alert.reply'
+ALERT_ACTION_REPLY = 'ods.s3.alert_action.reply'
+ALERT_QUERY_REPLY = 'ods.s3.alerts.reply'
 ALERT_STATES = ('CREATED', 'ACKNOWLEDGED', 'MUTED', 'CLOSED')
 SEVERITIES = ('LOW', 'MEDIUM', 'HIGH')
 CHANNELS = ('SCREEN', 'SOUND', 'PUSH')
@@ -302,7 +305,7 @@ class S3Client:
 			raise ValueError('Expected S3 alert_action command')
 		if not self.brokers:
 			raise RuntimeError('S3 action requires Kafka brokers')
-		reply = request_reply(command, ALERT_ACTION, brokers=self.brokers, timeout=self.timeout)
+		reply = request_reply(command, ALERT_ACTION, reply_topic=ALERT_ACTION_REPLY, brokers=self.brokers, timeout=self.timeout)
 		if not isinstance(reply, dict) or reply.get('status') != 'OK':
 			raise RuntimeError(f'S3 rejected action: {reply}')
 		expected = {'ACKNOWLEDGE': 'ACKNOWLEDGED', 'MUTE': 'MUTED',
@@ -316,7 +319,7 @@ class S3Client:
 			raise RuntimeError('S3 history query requires Kafka brokers')
 		command = build_alerts_query(from_at=from_at, to_at=to_at, state=state,
 			severity=severity, limit=limit)
-		reply = request_reply(command, ALERT_QUERY, brokers=self.brokers, timeout=self.timeout)
+		reply = request_reply(command, ALERT_QUERY, reply_topic=ALERT_QUERY_REPLY, brokers=self.brokers, timeout=self.timeout)
 		self.store.ingest_query_reply(reply)
 		return {'alerts': reply['alerts'], 'next_from_at': reply.get('next_from_at')}
 
@@ -350,7 +353,7 @@ class S3Client:
 
 
 class MockS3Client:
-	"""Deterministic offline S3 *simulator*. Its data never reaches live S3."""
+	"""TEST SUPPORT ONLY: offline S3 simulator; never used by the operational UI."""
 	def __init__(self, store=None):
 		self.store = store or S3AlertStore(mock=True)
 

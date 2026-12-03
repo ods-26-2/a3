@@ -4,6 +4,8 @@ No risk classification, display-only labels, or business actions are sent to S1.
 The policy is a local A3 artifact; only RULES (when explicitly enabled) are
 sent to S2 through the documented command contract.
 """
+from services.logging_config import traced, record
+from services.zone_monitoring import validate_monitoring, configuration_matches
 import json
 import hashlib
 import os
@@ -12,6 +14,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
+from services.run_guard import configuration_write
 
 POLICY_FORMAT = 'A3_RISK_POLICY_1'
 LEVELS = ('SAFE', 'ATTENTION', 'PROHIBITED')
@@ -75,6 +78,11 @@ def validate_policy(policy):
 			raise ValueError('Invalid zone id')
 		if not isinstance(config, dict) or config.get('risk_level') not in LEVELS:
 			raise ValueError(f'Invalid risk level for zone {zone_id}')
+		if 'monitoring' in config:
+			if not configuration_matches(config, config['monitoring']):
+				raise ValueError(f'Invalid or inconsistent monitoring configuration for zone {zone_id}')
+		if 'alert_on_empty' in config and type(config['alert_on_empty']) is not bool:
+			raise ValueError(f'Invalid alert_on_empty for zone {zone_id}')
 		if not isinstance(config.get('schedule', []), list):
 			raise ValueError('Zone schedule must be a list')
 		for schedule in config.get('schedule', []):
@@ -127,6 +135,8 @@ def load_policy():
 	return validate_policy(json.loads(path.read_text(encoding='utf-8')))
 
 
+@traced('A3', 'Salvar matriz de decisão')
+@configuration_write
 def save_policy(policy):
 	"""Save an A3 policy and immutable versioned archive; reject version reuse."""
 	result = validate_policy(policy)

@@ -1,7 +1,7 @@
 """Deterministic offline acceptance checks for A3 mock event/media flow."""
 import unittest
 from uuid import UUID
-from services.mock_validation import (
+from tests.support.mock_validation import (
 	get_scenarios, get_mock_violations, get_mock_normal_observations,
 	get_mock_clips, get_mock_video_data_uri, mock_event_ids,
 )

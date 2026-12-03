@@ -16,7 +16,7 @@ from services.alert_delivery import (
 )
 from services.decision_matrix import evaluate_event
 from services.kafka_engine import A3KafkaEngine, build_s3_alert_command
-from services.mock_validation import get_scenarios, get_mock_decision
+from tests.support.mock_validation import get_scenarios, get_mock_decision
 from services.risk_policy import demo_policy
 from services.s3_alerts import (
 	ALERT_EVENT, ALERT_QUERY, S3AlertStore, MockS3Client, S3Client,
@@ -349,7 +349,8 @@ class S3DeepIntegrationTests(unittest.TestCase):
 		class Producer:
 			def __init__(self, settings):
 				self.settings = settings
-			def produce(self, topic, body):
+			def produce(self, topic, body, on_delivery):
+				on_delivery(None, None)
 				command = json.loads(body)
 				sent.append((topic, command))
 				for producer, correlation, answer in [

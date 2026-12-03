@@ -15,6 +15,7 @@ from pathlib import Path
 
 
 APP_ROOT = Path(__file__).resolve().parents[1]
+B6_PINNED_COMMIT_PREFIX = 'e91dfe4'
 MODULES = {
 	'b6-zone-editor/b6_zone_editor.ts': 'components/b6_zone_editor_frontend/b6_zone_editor.js',
 	'b6-overlay-player/b6_overlay_player.ts': 'components/b6_video_player_frontend/b6_overlay_player.js',
@@ -26,6 +27,13 @@ def sync_assets(upstream_root, verify=False):
 	root = Path(upstream_root).expanduser().resolve()
 	if not root.is_dir():
 		raise FileNotFoundError(f'B6 source directory does not exist: {root}')
+	try:
+		commit = subprocess.run(['git', '-C', str(root), 'rev-parse', 'HEAD'],
+			check=True, capture_output=True, text=True).stdout.strip()
+	except (OSError, subprocess.CalledProcessError) as error:
+		raise RuntimeError('O checkout B6 precisa ser um repositório Git para validar a revisão upstream.') from error
+	if not commit.startswith(B6_PINNED_COMMIT_PREFIX):
+		raise RuntimeError(f'Revisão B6 incompatível: esperado {B6_PINNED_COMMIT_PREFIX}..., recebido {commit}.')
 	if not shutil.which('tsc'):
 		raise RuntimeError('TypeScript compiler (tsc) must be installed locally')
 	with tempfile.TemporaryDirectory(prefix='a3-verify-b6-') as workspace:
@@ -42,11 +50,11 @@ def sync_assets(upstream_root, verify=False):
 			if verify:
 				if not target.is_file() or target.read_bytes() != built.read_bytes():
 					raise ValueError(f'A3 B6 asset differs from current B6 source: {destination}')
-				print(f'OK  {source} matches {destination}')
+				print(f'OK  B6@{commit[:8]} {source} matches {destination}')
 			else:
 				target.parent.mkdir(parents=True, exist_ok=True)
 				shutil.copyfile(built, target)
-				print(f'UPDATED A3 asset {destination} (upstream left untouched)')
+				print(f'UPDATED A3 asset {destination} from B6@{commit[:8]} (upstream left untouched)')
 
 
 if __name__ == '__main__':

@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 
 from services.decision_matrix import evaluate_event
 from services.kafka_engine import A3KafkaEngine, build_s3_alert_command
-from services.mock_validation import get_scenarios, get_mock_matrix_evaluation, get_mock_decision
+from tests.support.mock_validation import get_scenarios, get_mock_matrix_evaluation, get_mock_decision
 from services.risk_policy import demo_policy, default_policy, match_rule, validate_policy
 
 

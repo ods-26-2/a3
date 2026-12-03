@@ -13,7 +13,7 @@ from services.shared_artifacts import load_registered_rules, register_artifact
 
 RULE = {'rule_id': 'a3-entry', 'event_type': 'ZONE_ENTER',
 	'zone_id': 'a3-zona-restrita-1', 'class': 'person',
-	'min_confidence': 0.7, 'uncertain_below': 0.85}
+	'min_confidence': 0.7, 'uncertain_below': 0.85, 'min_duration_ms': 0, 'debounce_ms': 0}
 EVENT = {'event_id': str(uuid4()), 'event_type': 'ZONE_ENTER',
 	'rule_id': 'a3-entry', 'zone_id': 'a3-zona-restrita-1',
 	'entity_id': 'entity-a', 'class': 'person', 'status': 'CONFIRMED',

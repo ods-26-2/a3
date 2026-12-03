@@ -9,15 +9,17 @@ import re
 from pathlib import Path
 from uuid import uuid4
 
-from services.s1_integration import utc_now, _send, kafka_settings_from_env
+from services.s1_integration import utc_now, _send, kafka_settings_from_env, _highest_version, _atomic_write, _json_bytes
 from services.qualification_rules import validate_s2_rules
 from services.routing_policy import validate_routing
+from services.run_guard import configuration_write
 
 VALIDATORS = {'RULES': validate_s2_rules, 'ROUTING': validate_routing}
 IDS = {'RULES': 'rules-a3', 'ROUTING': 'routing-a3'}
 
 
-def register_artifact(kind, content, registry_dir):
+@configuration_write
+def register_artifact(kind, content, registry_dir, *, min_version=1):
 	if kind not in VALIDATORS:
 		raise ValueError('Unknown A3 artifact kind')
 	content = VALIDATORS[kind](content)
@@ -28,12 +30,11 @@ def register_artifact(kind, content, registry_dir):
 	artifact_id = IDS[kind]
 	data = (json.dumps(content, ensure_ascii=False, indent=2, allow_nan=False) + '\n').encode('utf-8')
 	digest = hashlib.sha256(data).hexdigest()
-	for number in range(1, 100000):
+	for number in range(max(1, min_version, _highest_version(root, artifact_id)+1), 100000):
 		version = f'{artifact_id}-{number}'
 		path = root / (version + '.json')
 		try:
-			with path.open('xb') as fh:
-				fh.write(data)
+			_atomic_write(path, data, immutable=True)
 			break
 		except FileExistsError:
 			continue
@@ -46,11 +47,11 @@ def register_artifact(kind, content, registry_dir):
 		'payload': {'artifact_id': artifact_id, 'artifact_version': version,
 			'kind': kind, 'owner': 'A3', 'uri': f'registry://{path.name}',
 			'hash_sha256': digest, 'valid_from': at, 'schema_version': '1.0'}}
-	with (root / (version + '.announcement.json')).open('x', encoding='utf-8') as fh:
-		json.dump(message, fh, ensure_ascii=False, indent=2)
+	_atomic_write(root / (version + '.announcement.json'), _json_bytes(message), immutable=True)
 	return {'version': version, 'path': str(path), 'message': message}
 
 
+@configuration_write
 def publish_registered(registry_dir, version, brokers):
 	if not isinstance(version, str) or not re.fullmatch(r'(?:rules|routing)-a3-[1-9][0-9]*', version):
 		raise ValueError('Unexpected A3 artifact version')

@@ -8,6 +8,7 @@ import os
 import re
 from copy import deepcopy
 from pathlib import Path
+from services.run_guard import configuration_write
 
 DEFAULT_PATH = Path(__file__).resolve().parents[1] / 'data' / 'alert_delivery_policy.json'
 CHANNELS = ('SCREEN', 'SOUND', 'PUSH')
@@ -62,6 +63,7 @@ def load_delivery_policy(path=None):
 	return validate_delivery_policy(json.loads(location.read_text(encoding='utf-8')))
 
 
+@configuration_write
 def save_delivery_policy(data, path=None):
 	policy = validate_delivery_policy(data)
 	location = delivery_path(path)
