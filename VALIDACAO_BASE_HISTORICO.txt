@@ -1,4 +1,0 @@
-166 testes unittest aprovados, 0 falhas, 0 erros.
-Testes offline: matriz inicial, preservação da política salva, grupos Kafka ativos/vazios/transição, erros de permissão e atividade de saída com mocks.
-HTTP real local nos testes anteriores; comandos I1, metadados GCE e Docker simulados.
-Sem consulta ao broker compartilhado real, execução de Docker Engine, Jetson ou navegador.

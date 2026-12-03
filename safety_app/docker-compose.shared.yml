@@ -1,9 +1,0 @@
-# Optional overlay: use ONLY when A3 and S1 can read the same artifact bytes.
-# docker compose -f docker-compose.yml -f docker-compose.shared.yml up -d --build
-services:
-  app:
-    volumes:
-      - ${A3_S1_REGISTRY_HOST_PATH:?Configure o caminho host do registro realmente compartilhado}:/shared/artifacts
-    environment:
-      A3_ZONES_MODE: shared
-      A3_S1_REGISTRY_DIR: /shared/artifacts
