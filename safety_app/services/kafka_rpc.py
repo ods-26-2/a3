@@ -26,12 +26,32 @@ def request_reply(envelope, request_topic, reply_topic=None, brokers=None, timeo
 		'auto.offset.reset': 'latest', 'enable.auto.commit': False, 'enable.auto.offset.store': False, 'allow.auto.create.topics': False})
 	producer = Producer({**settings, 'acks': 'all', 'enable.idempotence': True, 'allow.auto.create.topics': False})
 	deadline = monotonic() + float(timeout)
+	# S4 uses an explicit end-offset snapshot BEFORE the query is published.
+	# Retain the tested S2/S3 RPC path unchanged.
+	is_s4 = request_topic == "ods.s4.clip.query"
 	try:
-		consumer.subscribe([reply_topic])
-		while not consumer.assignment() and monotonic() < deadline:
-			consumer.poll(0.15)
-		if not consumer.assignment():
-			raise TimeoutError(f'No consumer assignment for {reply_topic}')
+		if is_s4:
+			from confluent_kafka import TopicPartition
+			connect_deadline = monotonic() + 10
+			metadata = consumer.list_topics(timeout=5)
+			topic_info = metadata.topics.get(reply_topic)
+			if topic_info is None or topic_info.error or not topic_info.partitions:
+				raise RuntimeError(f'Reply topic unavailable: {reply_topic}')
+			positions = []
+			for partition in sorted(topic_info.partitions):
+				remaining = connect_deadline - monotonic()
+				if remaining <= 0:
+					raise TimeoutError(f'Offset initialization timed out: {reply_topic}')
+				_, end = consumer.get_watermark_offsets(TopicPartition(reply_topic, partition), timeout=remaining, cached=False)
+				positions.append(TopicPartition(reply_topic, partition, end))
+			consumer.assign(positions)
+			deadline = monotonic() + float(timeout) + 3
+		else:
+			consumer.subscribe([reply_topic])
+			while not consumer.assignment() and monotonic() < deadline:
+				consumer.poll(0.15)
+			if not consumer.assignment():
+				raise TimeoutError(f'No consumer assignment for {reply_topic}')
 		def send():
 			deliveries = []
 			producer.produce(request_topic, json.dumps(envelope, ensure_ascii=False).encode('utf-8'),
@@ -40,6 +60,9 @@ def request_reply(envelope, request_topic, reply_topic=None, brokers=None, timeo
 				raise TimeoutError(f'Kafka did not confirm publication on {request_topic}')
 			return monotonic()
 		first_sent = send()
+		if is_s4:
+			record("S4", request_topic, f"Kafka confirmou entrega da consulta; message_id={envelope['message_id']}")
+			deadline = first_sent + float(timeout)
 		retried = False
 		while monotonic() < deadline:
 			if request_topic == 'ods.s2.rules.command' and not retried and monotonic() >= first_sent + max(0.2, (deadline-first_sent)/2):

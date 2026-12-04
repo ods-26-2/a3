@@ -60,6 +60,10 @@ def main():
             st.sidebar.success('Kafka conectado; consumidor A3 iniciado.')
             st.sidebar.caption(f'Broker: {brokers}')
             st.sidebar.caption('Aguardando dados dos componentes quando não houver ocorrências.')
+            lag = engine.consumer_lag()
+            if lag:
+                with st.sidebar.expander('Atraso do consumidor A3 (mensagens)'):
+                    st.json(lag)
             st.sidebar.caption('Publicação A3→S3 habilitada' if publish_alerts else 'Publicação A3→S3 desabilitada')
             st.sidebar.button('Atualizar eventos Kafka', key='a3_refresh_kafka')
         except Exception as exc:

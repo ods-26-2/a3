@@ -25,6 +25,12 @@ class CorrelatedKafkaRPC(unittest.TestCase):
 		class FakeConsumer:
 			def __init__(self, opts):
 				self.opts = opts
+			def list_topics(self, timeout):
+				return types.SimpleNamespace(topics={"ods.s4.clip.query.reply": types.SimpleNamespace(error=None, partitions={0: None})})
+			def get_watermark_offsets(self, partition, timeout, cached):
+				return (0, 12)
+			def assign(self, partitions):
+				self.positions = partitions
 			def subscribe(self, topics):
 				self.topics = topics
 			def assignment(self):
@@ -52,7 +58,7 @@ class CorrelatedKafkaRPC(unittest.TestCase):
 			def flush(self, timeout):
 				return 0
 
-		fake_module = types.SimpleNamespace(Consumer=FakeConsumer, Producer=FakeProducer)
+		fake_module = types.SimpleNamespace(Consumer=FakeConsumer, Producer=FakeProducer, TopicPartition=lambda *args: args)
 		with patch.dict(sys.modules, {'confluent_kafka': fake_module}):
 			cmd = build_clip_query(event_id='abc-event-id')
 			result = request_reply(cmd, 'ods.s4.clip.query', brokers='broker:9092', timeout=0.5)

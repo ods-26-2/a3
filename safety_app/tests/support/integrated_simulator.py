@@ -12,14 +12,14 @@ import copy
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from uuid import NAMESPACE_URL, UUID, uuid5
+from uuid import uuid4
 
 from services.alert_delivery import load_delivery_policy
 from services.clips import QUERY_TOPIC, build_clip_query
 from services.kafka_engine import A3KafkaEngine
 from tests.support.mock_validation import get_mock_clips, get_scenarios
 from services.risk_policy import demo_policy
-from services.s3_alerts import ALERT_COMMAND, _mock_envelope, valid_uuid
+from services.s3_alerts import ALERT_COMMAND, _mock_envelope, valid_uuid, valid_uuid_v4
 
 
 SCENARIO_LABELS = {
@@ -55,7 +55,7 @@ def _s2_envelope(base, step_number, phase, *, duration=None, details=None, event
 		payload['duration_ms'] = duration
 	if details is not None:
 		payload['details'] = {**payload.get('details', {}), **details}
-	envelope['message_id'] = str(uuid5(UUID(payload['event_id']), f'a3-integrated-{step_number}-{phase}'))
+	envelope['message_id'] = str(uuid4())
 	envelope['sequence'] = step_number
 	envelope['published_at'] = _timestamp(payload['started_at'], step_number + 1)
 	envelope['captured_at'] = _timestamp(payload['started_at'], step_number)
@@ -66,7 +66,7 @@ def _entity_envelope(base, step_number=1):
 	payload = base['payload']
 	return {
 		'schema': 'ods.s2.entity', 'schema_version': '1.0', 'message_type': 'event',
-		'message_id': str(uuid5(UUID(payload['event_id']), 'a3-integrated-entity')),
+		'message_id': str(uuid4()),
 		'producer': 'S2', 'session_id': base['session_id'],
 		'source_id': base['source_id'], 'sequence': step_number,
 		'captured_at': payload['started_at'],
@@ -116,7 +116,7 @@ def _steps_for_recurrence(base):
 	for index in range(3):
 		value = copy.deepcopy(base)
 		payload = value['payload']
-		uid = str(uuid5(NAMESPACE_URL, f'a3-integrated-recurrence-{index}'))
+		uid = str(uuid4())
 		when = _timestamp('2026-10-16T12:00:00.000Z', index * 1800)
 		payload.update(event_id=uid, entity_id='entity-simulator-repeat',
 			event_type='ZONE_ENTER', zone_id='a3-zona-armazenamento',
@@ -182,6 +182,7 @@ class IntegratedEventSimulator:
 		base = Path(self._temporary.name)
 		self.s4 = MockS4Boundary()
 		self.sent_commands = {}
+		self.alert_ids = {}
 		self.published_alerts = set()
 		self.emitted_alerts = {}
 		self.start_clock = datetime.now(timezone.utc).replace(microsecond=0)
@@ -211,12 +212,14 @@ class IntegratedEventSimulator:
 		if command.get('schema') != ALERT_COMMAND or command.get('message_type') != 'command' or command.get('target') != 'S3':
 			return {'status': 'ERROR', 'error': {'code': 'INVALID_COMMAND'}}
 		payload = command.get('payload', {})
-		if (not valid_uuid(payload.get('event_id')) or payload.get('severity') not in ('LOW', 'MEDIUM', 'HIGH')
+		if (not valid_uuid_v4(command.get('message_id')) or not valid_uuid_v4(payload.get('event_id')) or payload.get('severity') not in ('LOW', 'MEDIUM', 'HIGH')
 			or not payload.get('recipients') or not payload.get('channels')):
 			return {'status': 'ERROR', 'error': {'code': 'INVALID_RECIPIENT'}}
 		message_id = command['message_id']
 		self.sent_commands[message_id] = copy.deepcopy(command)
-		return {'status': 'OK', 'alert_id': str(uuid5(UUID(message_id), 'mock-S3-alert'))}
+		if message_id not in self.alert_ids:
+			self.alert_ids[message_id] = str(uuid4())
+		return {'status': 'OK', 'alert_id': self.alert_ids[message_id]}
 
 	def _s3_publish_created(self):
 		published = []
@@ -224,7 +227,7 @@ class IntegratedEventSimulator:
 			if message_id in self.published_alerts:
 				continue
 			payload = copy.deepcopy(command['payload'])
-			payload.update(alert_id=str(uuid5(UUID(message_id), 'mock-S3-alert')),
+			payload.update(alert_id=self.alert_ids[message_id],
 				state='CREATED', created_at=self._time(2 * self.cursor + 1))
 			when = self._time(2 * self.cursor + 2)
 			envelope = _mock_envelope(payload, when, sequence=self.cursor + 1)

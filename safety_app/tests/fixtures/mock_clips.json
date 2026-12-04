@@ -2,12 +2,12 @@
   "fixture_version": "1.0",
   "notes": "Descritores de S4 simulados, media_uri fictícia; MP4 sintético separado para player B6",
   "clips_by_event_id": {
-    "af5b55b5-f654-568e-8da9-7be99f69ea52": [
+    "d1293ebb-4d4d-4ed0-aef8-cfbc46f6a837": [
       {
-        "clip_id": "b3e11b43-093c-55da-ac92-85f4d258197f",
-        "event_id": "af5b55b5-f654-568e-8da9-7be99f69ea52",
+        "clip_id": "d4b059df-a649-45e4-b7cd-db2667f92aac",
+        "event_id": "d1293ebb-4d4d-4ed0-aef8-cfbc46f6a837",
         "media_type": "CLIP",
-        "media_uri": "s4://clips/mock/b3e11b43-093c-55da-ac92-85f4d258197f.mp4",
+        "media_uri": "s4://clips/mock/d4b059df-a649-45e4-b7cd-db2667f92aac.mp4",
         "start_at": "2026-10-16T00:04:55.000Z",
         "end_at": "2026-10-16T00:05:10.000Z",
         "points_of_interest": [
@@ -20,12 +20,12 @@
         "expires_at": "2027-01-01T00:00:00.000Z"
       }
     ],
-    "8857783a-ad56-5d49-968b-9010a750a545": [
+    "f0058b63-bfb2-4f11-85d5-a86f0020dfa0": [
       {
-        "clip_id": "2b1e945e-1dcf-54ed-820c-921deff67349",
-        "event_id": "8857783a-ad56-5d49-968b-9010a750a545",
+        "clip_id": "81783ed9-2814-4893-ac0f-351d55736d6f",
+        "event_id": "f0058b63-bfb2-4f11-85d5-a86f0020dfa0",
         "media_type": "CLIP",
-        "media_uri": "s4://clips/mock/2b1e945e-1dcf-54ed-820c-921deff67349.mp4",
+        "media_uri": "s4://clips/mock/81783ed9-2814-4893-ac0f-351d55736d6f.mp4",
         "start_at": "2026-10-16T00:50:55.000Z",
         "end_at": "2026-10-16T00:51:10.000Z",
         "points_of_interest": [
@@ -38,10 +38,10 @@
         "expires_at": "2027-01-01T00:00:00.000Z"
       },
       {
-        "clip_id": "2ccc489c-88b4-58c6-a1c6-80e7a86c0fa3",
-        "event_id": "8857783a-ad56-5d49-968b-9010a750a545",
+        "clip_id": "6175f5f6-371a-4426-96e4-aa130a0e15b2",
+        "event_id": "f0058b63-bfb2-4f11-85d5-a86f0020dfa0",
         "media_type": "CLIP",
-        "media_uri": "s4://clips/mock/2ccc489c-88b4-58c6-a1c6-80e7a86c0fa3.mp4",
+        "media_uri": "s4://clips/mock/6175f5f6-371a-4426-96e4-aa130a0e15b2.mp4",
         "start_at": "2026-10-16T00:50:55.000Z",
         "end_at": "2026-10-16T00:51:10.000Z",
         "points_of_interest": [
@@ -54,6 +54,6 @@
         "expires_at": "2027-01-01T00:00:00.000Z"
       }
     ],
-    "3787cb3b-539d-5bcc-bb07-42b646e04189": []
+    "3eb74835-bfee-4e03-83c4-b4a1b3b64274": []
   }
 }

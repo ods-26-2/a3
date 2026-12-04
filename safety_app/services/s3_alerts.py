@@ -10,7 +10,7 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from uuid import UUID, uuid4, uuid5
+from uuid import UUID, uuid4
 
 from services.kafka_rpc import request_reply
 
@@ -36,6 +36,14 @@ def valid_uuid(value):
 	try:
 		UUID(str(value))
 		return True
+	except (ValueError, AttributeError, TypeError):
+		return False
+
+
+def valid_uuid_v4(value):
+	"""Strict UUID v4 in canonical hyphenated form, matching the S3 validator."""
+	try:
+		return isinstance(value, str) and UUID(value).version == 4 and str(UUID(value)) == value.lower()
 	except (ValueError, AttributeError, TypeError):
 		return False
 
@@ -103,8 +111,8 @@ def build_alerts_query(from_at=None, to_at=None, state=None, severity=None, limi
 
 def build_alert_action_command(alert_id, action, actor, mute_until=None, reason=None):
 	"""Construct an A3→S3 VER-3 action; no local change to S3 alert state."""
-	if not valid_uuid(alert_id):
-		raise ValueError('S3 action requires UUID alert_id')
+	if not valid_uuid_v4(alert_id):
+		raise ValueError('S3 action requires UUID v4 alert_id')
 	if action not in ('ACKNOWLEDGE', 'MUTE', 'CLOSE'):
 		raise ValueError('Unsupported S3 action')
 	if not isinstance(actor, str) or not actor.startswith('user:') or not actor[5:].strip():
@@ -125,12 +133,16 @@ def build_alert_action_command(alert_id, action, actor, mute_until=None, reason=
 		'published_at': utc_now(), 'payload': payload}
 
 
+# Test-only session identity; never published by A3.
+_MOCK_SESSION_ID = str(uuid4())
+
+
 def _mock_envelope(alert, when, sequence=1):
 	"""Complete 6c EV-SERVIÇO fixture emitted by the simulated S3."""
 	return {'schema': ALERT_EVENT, 'schema_version': '1.0', 'message_type': 'event',
 		'message_id': str(uuid4()), 'producer': 'S3',
 		'published_at': when, 'captured_at': when,
-		'session_id': str(uuid5(UUID(alert['alert_id']), 'mock-s3-session')),
+		'session_id': _MOCK_SESSION_ID,
 		'sequence': sequence, 'correlation_id': alert.get('event_id'),
 		'payload': alert}
 
@@ -166,11 +178,11 @@ class S3AlertStore:
 
 	def record_attempt(self, command, grade):
 		"""False means a grade was already attempted; never resend automatically."""
-		if command.get('schema') != ALERT_COMMAND or not valid_uuid(command.get('message_id')):
-			raise ValueError('Expected A3 S3 command')
+		if command.get('schema') != ALERT_COMMAND or not valid_uuid_v4(command.get('message_id')):
+			raise ValueError('Expected A3 S3 command with UUID v4 message_id')
 		payload = command.get('payload', {})
-		if not valid_uuid(payload.get('event_id')) or grade not in (1, 2, 3):
-			raise ValueError('S3 attempt requires a valid event_id and grade')
+		if not valid_uuid_v4(payload.get('event_id')) or grade not in (1, 2, 3):
+			raise ValueError('S3 attempt requires UUID v4 event_id and valid grade')
 		with self._conn() as db:
 			cursor = db.execute('''INSERT OR IGNORE INTO a3_s3_requests
 				(message_id, event_id, grade, status, command_json, updated_at)
@@ -247,13 +259,15 @@ class S3AlertStore:
 		if not isinstance(reply, dict) or reply.get('status') != 'OK' or not isinstance(reply.get('alerts'), list):
 			raise RuntimeError(f'Invalid S3 alerts.query reply: {reply}')
 		count = 0
+		# Local projection only, not a published S3 envelope.
+		snapshot_session_id = str(uuid4())
 		for index, payload in enumerate(reply['alerts']):
 			# A query is an authoritative S3 snapshot; record its receive time
 			# rather than treating the alert creation timestamp as last update.
 			when = utc_now()
 			if self.record_event({'schema': ALERT_EVENT, 'schema_version': '1.0',
 				'message_type': 'event', 'message_id': str(uuid4()), 'producer': 'S3',
-				'session_id': str(uuid5(UUID(payload['alert_id']), 'a3-query-snapshot')),
+				'session_id': snapshot_session_id,
 				'sequence': index, 'captured_at': when, 'published_at': when,
 				'payload': payload}):
 				count += 1
@@ -363,7 +377,7 @@ class MockS3Client:
 		if not self.store.record_attempt(command, grade):
 			return {'status': 'DUPLICATE', 'message_id': command['message_id']}
 		payload = command['payload']
-		alert_id = str(uuid5(UUID(command['message_id']), 'mock-S3-alert'))
+		alert_id = str(uuid4())
 		created = utc_now()
 		alert = {**payload, 'alert_id': alert_id, 'state': 'CREATED', 'created_at': created}
 		self.store.record_event({**_mock_envelope(alert, created, sequence=1),
