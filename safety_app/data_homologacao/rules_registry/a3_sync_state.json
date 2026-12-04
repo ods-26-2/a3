@@ -275,18 +275,87 @@
         }
       ],
       "source": "VER6"
+    },
+    "rules-a3-6": {
+      "rules": [
+        {
+          "rule_id": "a3-auto-zone-zone_enter-a3-425f9ea89e9f45a098a610ba54ec93c1",
+          "event_type": "ZONE_ENTER",
+          "zone_id": "a3-425f9ea89e9f45a098a610ba54ec93c1",
+          "class": "pessoa",
+          "min_confidence": 0.7,
+          "uncertain_below": 0.85,
+          "min_duration_ms": 0,
+          "debounce_ms": 0
+        },
+        {
+          "rule_id": "a3-auto-zone-occupancy_above-a3-425f9ea89e9f45a098a610ba54ec93c1",
+          "event_type": "OCCUPANCY_ABOVE",
+          "zone_id": "a3-425f9ea89e9f45a098a610ba54ec93c1",
+          "class": "pessoa",
+          "min_confidence": 0.7,
+          "uncertain_below": 0.85,
+          "min_duration_ms": 0,
+          "debounce_ms": 0,
+          "threshold": 3
+        },
+        {
+          "rule_id": "a3-auto-zone-dwell_exceeded-a3-425f9ea89e9f45a098a610ba54ec93c1",
+          "event_type": "DWELL_EXCEEDED",
+          "zone_id": "a3-425f9ea89e9f45a098a610ba54ec93c1",
+          "class": "pessoa",
+          "min_confidence": 0.7,
+          "uncertain_below": 0.85,
+          "min_duration_ms": 0,
+          "debounce_ms": 0,
+          "threshold": 10
+        },
+        {
+          "rule_id": "a3-auto-zone-zone_enter-a3-c20d0e0c0e57468ea7ad6ca40def725d",
+          "event_type": "ZONE_ENTER",
+          "zone_id": "a3-c20d0e0c0e57468ea7ad6ca40def725d",
+          "class": "pessoa",
+          "min_confidence": 0.7,
+          "uncertain_below": 0.85,
+          "min_duration_ms": 0,
+          "debounce_ms": 0
+        },
+        {
+          "rule_id": "a3-auto-zone-occupancy_above-a3-0144ccaf935b4ad6833e9850e0e53281",
+          "event_type": "OCCUPANCY_ABOVE",
+          "zone_id": "a3-0144ccaf935b4ad6833e9850e0e53281",
+          "class": "pessoa",
+          "min_confidence": 0.7,
+          "uncertain_below": 0.85,
+          "min_duration_ms": 0,
+          "debounce_ms": 0,
+          "threshold": 5
+        },
+        {
+          "rule_id": "a3-auto-zone-dwell_exceeded-a3-0144ccaf935b4ad6833e9850e0e53281",
+          "event_type": "DWELL_EXCEEDED",
+          "zone_id": "a3-0144ccaf935b4ad6833e9850e0e53281",
+          "class": "pessoa",
+          "min_confidence": 0.7,
+          "uncertain_below": 0.85,
+          "min_duration_ms": 0,
+          "debounce_ms": 0,
+          "threshold": 20
+        }
+      ],
+      "source": "VER6"
     }
   },
   "zones": {
-    "version": "zones-a3-9",
+    "version": "zones-a3-10",
     "revision": "18e9ac369dcb63ce599faf060490f10781131b1d88500fb99ce04bde186cb78f",
     "content_hash": "749aaa861c9f2a876edb1ffe3affd492f2c660cc0a9772d944404055702f6a84",
     "mode": "http",
     "status": "BROKER_ACK",
-    "at": "2026-12-03T22:15:19.624Z"
+    "at": "2026-12-03T22:28:20.609Z"
   },
   "rules": {
-    "version": "rules-a3-5",
+    "version": "rules-a3-6",
     "rule_ids": [
       "a3-auto-zone-zone_enter-a3-425f9ea89e9f45a098a610ba54ec93c1",
       "a3-auto-zone-occupancy_above-a3-425f9ea89e9f45a098a610ba54ec93c1",
@@ -297,12 +366,12 @@
     ],
     "rules_hash": "fc6837f18af5e8b831b6ea9d2700dd449447619ab724ed78da2d3c2256b3d430",
     "zones_revision": "18e9ac369dcb63ce599faf060490f10781131b1d88500fb99ce04bde186cb78f",
-    "zones_version": "zones-a3-9",
+    "zones_version": "zones-a3-10",
     "status": "CONFIRMED",
-    "at": "2026-12-03T22:16:23.912Z",
+    "at": "2026-12-04T13:27:21.767Z",
     "matrix_version": "a3-risk-20261203T221544910858Z",
     "matrix_hash": "06b0d28bb839119d7df7b4f2d510352e7bb5a9da72a1a03d96ff64fee7a10808",
-    "command_id": "b9e5ac57-2fc0-40b0-a549-673fb7a5c9de"
+    "command_id": "32610f15-6b26-4f45-bec5-227cbd965d42"
   },
-  "remote_rules_floor": 5
+  "remote_rules_floor": 6
 }
