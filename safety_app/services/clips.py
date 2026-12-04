@@ -19,12 +19,15 @@ def build_clip_query(event_id=None, clip_id=None):
     }
 
 @traced('S4', 'ods.s4.clip.query')
-def query_s4(event_id=None, clip_id=None, brokers=None, timeout=8):
+def query_s4(event_id=None, clip_id=None, brokers=None, timeout=None):
     from services.kafka_config import get_kafka_bootstrap_servers
     from services.kafka_rpc import request_reply
     brokers = brokers or get_kafka_bootstrap_servers()
     if not brokers:
         raise RuntimeError('Configure A3_KAFKA_BOOTSTRAP_SERVERS para consultar S4.')
+    timeout = float(os.getenv('A3_S4_QUERY_TIMEOUT_SEC', '60')) if timeout is None else float(timeout)
+    if not 0 < timeout <= 300:
+        raise ValueError('S4 query timeout must be between 0 and 300 seconds')
     request = build_clip_query(event_id=event_id, clip_id=clip_id)
     payload = request_reply(request, QUERY_TOPIC, REPLY_TOPIC, brokers=brokers, timeout=timeout)
     if payload.get('status') != 'OK':
@@ -49,3 +52,29 @@ def s4_media_url(clip, base_url=None):
     if not isinstance(clip_id, str) or not clip_id:
         raise ValueError('Descritor S4 sem clip_id válido.')
     return f'{base}/api/v1/clips/{quote(clip_id, safe="")}/media'
+
+
+def probe_media(clip, base_url=None, timeout=5):
+    """Read only a byte of the documented S4 media route; no clip generation.
+
+    This verifies reachability from the A3 server, not browser playback or SHA-256.
+    """
+    from urllib.request import Request, build_opener, ProxyHandler
+    from services.registry_contract import NoRedirect
+    from urllib.error import HTTPError
+    url = s4_media_url(clip, base_url)
+    opener = build_opener(ProxyHandler({}), NoRedirect())
+    try:
+        with opener.open(Request(url, headers={'Range': 'bytes=0-0'}), timeout=timeout) as response:
+            if response.status not in (200, 206) or not response.read(1):
+                raise RuntimeError('S4 returned an empty or invalid media response')
+            kind = response.headers.get('Content-Type', '').split(';')[0].strip()
+            if not kind.startswith(('video/', 'image/')) and kind != 'application/octet-stream':
+                raise RuntimeError(f'S4 returned {kind or "unknown content type"}, not evidence media')
+            return response.status, kind
+    except HTTPError as exc:
+        if exc.code == 410:
+            raise RuntimeError('S4: clipe expirado (HTTP 410)') from exc
+        if exc.code == 404:
+            raise RuntimeError('S4: clipe ou arquivo não encontrado (HTTP 404)') from exc
+        raise RuntimeError(f'S4: HTTP {exc.code}') from exc

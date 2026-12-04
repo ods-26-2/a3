@@ -94,6 +94,11 @@ def render_connectivity_page(engine=None):
             if zones_version:
                 matching = [r for r in rows if r['Tópico']=='ods.s1.position' and r['artifact_version']==zones_version]
                 st.write('Aplicação ZONES no S1: ' + ('versão esperada observada' if matching else 'ainda não observada'))
+                other = sorted({r['artifact_version'] for r in rows if r['Tópico']=='ods.s1.position' and r['artifact_version'] and r['artifact_version'] != zones_version})
+                if not matching and other:
+                    st.error(f'S1: esperado {zones_version}, observado {", ".join(other)}. Não republique zonas nem altere regras às cegas; verifique a recuperação no S1.')
+                elif matching and other:
+                    st.warning(f'S1: versão esperada observada, mas também versões distintas: {", ".join(other)}.')
             topic = st.selectbox('Inspecionar últimos metadados JSON por tópico', sorted(samples), key='a3_debug_topic')
             st.json(samples[topic])
         else:
@@ -103,6 +108,8 @@ def render_connectivity_page(engine=None):
                 st.caption(name); st.dataframe(evidence, hide_index=True)
             if engine:
                 st.caption(f'Consumidor operacional (desde a inicialização): eventos aceitos {engine.accepted_events}; fora do escopo {engine.rejected_events}.')
+                if engine.consumer_lag():
+                    st.json(engine.consumer_lag())
         missing = sorted(set(TOPICS) - {r['Tópico'] for r in rows})
         with st.expander('Tópicos sem evidência observada'):
             st.write(missing)

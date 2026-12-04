@@ -86,12 +86,13 @@ class DecisionMatrixTests(unittest.TestCase):
 			match_rule(policy, 'SAFE', 'ZONE_ENTER', 'vehicle', 'ENTER')
 		self.assertEqual(validate_policy(default_policy())['version'], 'a3-risk-1')
 
-	def test_s3_contract_uses_original_event_id_and_stable_command_id(self):
+	def test_s3_contract_uses_original_event_id_and_uuid4_command_id(self):
 		decision = evaluate_event(EVENT, policy=demo_policy())
 		a = build_s3_alert_command(EVENT, decision)
 		b = build_s3_alert_command(EVENT, decision)
-		UUID(a['message_id'])
-		self.assertEqual(a['message_id'], b['message_id'])
+		self.assertEqual(UUID(a['message_id']).version, 4)
+		self.assertEqual(UUID(b['message_id']).version, 4)
+		self.assertNotEqual(a['message_id'], b['message_id'])
 		self.assertEqual(a['schema'], 'ods.s3.alert.command')
 		self.assertEqual(a['target'], 'S3')
 		self.assertEqual(a['payload']['event_id'], EVENT['event_id'])

@@ -5,13 +5,14 @@ S3 may also route S2 events automatically by ROUTING, so duplicate alert
 commands must be excluded through the deployment configuration (default OFF).
 """
 import json
+import sqlite3
 import logging
 import os
 import threading
 from time import monotonic
 from datetime import datetime, timezone
 from dataclasses import replace
-from uuid import UUID, uuid5
+from uuid import UUID, uuid4
 from pathlib import Path
 
 import pandas as pd
@@ -19,6 +20,9 @@ import pandas as pd
 from services.decision_matrix import Decision, evaluate_event
 from services.logging_config import record
 from services.event_history import EventHistory
+from services.offset_batch import OffsetBatch
+from services.clip_catalog import ClipCatalog, CLIP_TOPIC
+from services.s4_projection import S4Projection
 from services.registration_latency import measure_registration_latency
 from services.kafka_rpc import request_reply
 from services.kafka_config import get_kafka_bootstrap_servers
@@ -26,7 +30,7 @@ from services.risk_policy import load_policy
 from services.live_configuration import kafka_offset_reset
 from services.s1_integration import kafka_settings_from_env
 from services.alert_delivery import resolve_delivery
-from services.s3_alerts import ALERT_COMMAND_REPLY, S3AlertStore, ALERT_EVENT, valid_uuid
+from services.s3_alerts import ALERT_COMMAND_REPLY, S3AlertStore, ALERT_EVENT, valid_uuid, valid_uuid_v4
 
 LOGGER = logging.getLogger(__name__)
 S2_EVENT_TOPIC = 'ods.s2.event'
@@ -40,22 +44,20 @@ DISPLAY_COLUMNS = ['ID do evento', 'Grau de violação', 'Nome da câmera', 'Zon
 def build_s3_alert_command(event_payload, decision, recipients=None, channels=None, delivery_policy=None):
 	"""Build an S3 command only for an actual A3 alert decision.
 
-	Stable UUID5 by event and grade aids idempotency when a response is lost;
-	S3 is still responsible for enforcing its own message_id deduplication.
+	Generate a UUID v4 once per prepared command. The durable request store
+	deduplicates by (event_id, grade) and preserves the original command.
 	"""
 	if decision.action != 'ALERT' or decision.grade < 1 or decision.status != 'CONFIRMED':
 		raise ValueError('A3 decision does not require S3 alert')
 	event_id = event_payload.get('event_id')
-	try:
-		UUID(str(event_id))
-	except (ValueError, TypeError, AttributeError) as exc:
-		raise ValueError('S3 alert command requires an S2 UUID event_id') from exc
+	if not valid_uuid_v4(event_id):
+		raise ValueError('S3 alert command requires an S2 UUID v4 event_id; legacy IDs are not rewritten')
 	route, _delivery_version = resolve_delivery(decision, policy=delivery_policy)
 	zone = event_payload.get('zone_id') or 'sem zona'
 	entity = event_payload.get('entity_id') or 'não informada'
 	when = datetime.now(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
 	return {'message_type': 'command',
-		'message_id': str(uuid5(UUID(event_id), f'A3-S3-GRADE-{decision.grade}')),
+		'message_id': str(uuid4()),
 		'schema': S3_ALERT_COMMAND_TOPIC, 'schema_version': '1.0',
 		'producer': 'A3', 'target': 'S3', 'published_at': when,
 		'payload': {
@@ -88,6 +90,15 @@ class A3KafkaEngine:
 		if self.max_events <= 0:
 			raise ValueError('max_events must be positive')
 		self.history = EventHistory(history_path)
+		self.clips = None
+		self._clip_topic_available = False
+		self._s4_projection = None
+		try:
+			self.clips = ClipCatalog(str(Path(history_path).with_name("clips_" + Path(history_path).name)) if history_path is not None else None)
+			self._s4_projection = S4Projection(self.brokers, self.clips)
+		except (OSError, RuntimeError, sqlite3.Error) as exc:
+			record('A3/S4', 'Catálogo de evidências indisponível', exc, 'WARNING')
+		self._lag = {}
 		if s3_store_path is None and history_path is not None:
 			s3_store_path = str(Path(history_path).with_name('s3_' + Path(history_path).name))
 		self.s3_store = S3AlertStore(path=s3_store_path)
@@ -126,6 +137,7 @@ class A3KafkaEngine:
 				raise RuntimeError('Kafka não retornou metadados de brokers.')
 			missing = [topic for topic in (S2_EVENT_TOPIC, S2_ENTITY_TOPIC, ALERT_EVENT)
 				if topic not in metadata.topics]
+			self._clip_topic_available = CLIP_TOPIC in metadata.topics and not getattr(metadata.topics[CLIP_TOPIC], "error", None)
 			if missing:
 				raise RuntimeError('Tópicos consumidos pelo A3 ausentes ou sem ACL de leitura: ' + ', '.join(missing))
 		except Exception as exc:
@@ -146,9 +158,13 @@ class A3KafkaEngine:
 		if self.last_error:
 			self.stop()
 			raise RuntimeError(f'Consumidor A3 não iniciou: {self.last_error}')
+		if self._clip_topic_available and self._s4_projection is not None:
+			self._s4_projection.start()
 
 	def stop(self):
 		self._stop.set()
+		if self._s4_projection is not None:
+			self._s4_projection.stop()
 		thread = self._thread
 		if thread is not None and thread.is_alive():
 			thread.join(timeout=3)
@@ -157,6 +173,14 @@ class A3KafkaEngine:
 		"""Consume real/fixture 6c envelopes; no broker needed to unit-test."""
 		if not isinstance(envelope, dict):
 			return None
+		if envelope.get('schema') == CLIP_TOPIC:
+			if self.clips is None:
+				return None
+			try:
+				return self.clips.record_event(envelope)
+			except (ValueError, TypeError, KeyError) as exc:
+				self._record_error(f'Invalid S4 descriptor: {exc}')
+				return None
 		if envelope.get('schema') == ALERT_EVENT:
 			try:
 				return self.s3_store.record_event(envelope)
@@ -235,6 +259,10 @@ class A3KafkaEngine:
 			should_send = (self.publish_alerts and decision.status == 'CONFIRMED'
 				and decision.action == 'ALERT' and decision.grade > 0
 				and decision.grade > (old['attempted_grade'] if old else 0))
+		if should_send and not valid_uuid_v4(event_id):
+			record('A3/S3', 'Alerta não enviado: event_id legado incompatível',
+				f'event_id={event_id}; UUID v4 exigido pelo S3; histórico preservado', 'WARNING')
+			return decision
 		if should_send:
 			command, registered, reply_received = None, False, False
 			try:
@@ -316,7 +344,10 @@ class A3KafkaEngine:
 			return [x.get('track_id') for x in self._entities.get(entity_id, {}).get('track_refs', [])
 				if isinstance(x, dict)]
 
-	def _process_record(self, consumer, msg):
+	def _process_record(self, consumer, msg, batch=None):
+		received = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+		begin = monotonic()
+		envelope = None
 		try:
 			envelope = json.loads(msg.value())
 		except (ValueError, TypeError, UnicodeDecodeError) as exc:
@@ -331,9 +362,37 @@ class A3KafkaEngine:
 					self.process_message(envelope)
 			else:
 				self.process_message(envelope)
-		result = consumer.commit(message=msg, asynchronous=False)
-		if result and any(getattr(p, 'error', None) for p in result):
-			raise RuntimeError('Kafka rejected offset commit')
+		if isinstance(envelope, dict) and envelope.get('schema') == S2_EVENT_TOPIC:
+			payload = envelope.get('payload')
+			if isinstance(payload, dict):
+				record('A3/Kafka', 'Latência operacional',
+					f'event_id={payload.get("event_id")}; phase={payload.get("phase")}; started_at={payload.get("started_at")}; published_at={envelope.get("published_at")}; received_at={received}; processing_ms={round((monotonic()-begin)*1000, 2)}', 'DEBUG')
+		if batch is not None:
+			batch.processed(msg)
+			batch.flush()
+		else:
+			result = consumer.commit(message=msg, asynchronous=False)
+			if result and any(getattr(p, 'error', None) for p in result):
+				raise RuntimeError('Kafka rejected offset commit')
+
+	def _stats(self, raw):
+		try:
+			stats = json.loads(raw)
+			lag = {}
+			for topic, info in stats.get('topics', {}).items():
+				values = [p.get('consumer_lag', -1) for p in info.get('partitions', {}).values()]
+				known = [v for v in values if isinstance(v, int) and v >= 0]
+				if known:
+					lag[topic] = sum(known)
+			with self._lock:
+				self._lag = lag
+			record('A3/Kafka', 'Consumer lag', json.dumps(lag, sort_keys=True), 'DEBUG')
+		except (ValueError, TypeError, AttributeError):
+			pass
+
+	def consumer_lag(self):
+		with self._lock:
+			return dict(self._lag)
 
 	def _supervise(self):
 		while not self._stop.is_set():
@@ -347,17 +406,19 @@ class A3KafkaEngine:
 	def _consume_loop(self):
 		consumer = None
 		try:
-			from confluent_kafka import Consumer
+			from confluent_kafka import Consumer, TopicPartition
 			consumer = Consumer({**kafka_settings_from_env(),
 				'bootstrap.servers': self.brokers,
 				'group.id': os.getenv('A3_KAFKA_CONSUMER_GROUP', 'a3-ver6-homologacao-live-v1'),
-				'auto.offset.reset': kafka_offset_reset(), 'enable.auto.commit': False, 'enable.auto.offset.store': False, 'allow.auto.create.topics': False})
-			consumer.subscribe([S2_EVENT_TOPIC, S2_ENTITY_TOPIC, ALERT_EVENT])
+				'auto.offset.reset': kafka_offset_reset(), 'enable.auto.commit': False, 'enable.auto.offset.store': False, 'allow.auto.create.topics': False,
+				'statistics.interval.ms': 10000, 'stats_cb': self._stats})
+			batch = OffsetBatch(consumer, TopicPartition, size=int(os.getenv('A3_KAFKA_COMMIT_BATCH', '128')), interval=float(os.getenv('A3_KAFKA_COMMIT_INTERVAL_SEC', '0.5')))
+			consumer.subscribe([S2_EVENT_TOPIC, S2_ENTITY_TOPIC, ALERT_EVENT], on_revoke=batch.revoke, on_lost=batch.lost)
 			assignment_deadline = monotonic() + 10
 			while not self._stop.is_set() and not consumer.assignment() and monotonic() < assignment_deadline:
 				pending = consumer.poll(0.2)
 				if pending is not None and not pending.error():
-					self._process_record(consumer, pending)
+					self._process_record(consumer, pending, batch)
 			if not consumer.assignment():
 				raise TimeoutError('Kafka não atribuiu partições dos tópicos S2/S3 ao grupo A3.')
 			self._assigned = True
@@ -366,18 +427,23 @@ class A3KafkaEngine:
 				self._last_error = None
 			self._ready.set()
 			while not self._stop.is_set():
-				msg = consumer.poll(0.5)
+				msg = consumer.poll(0.1)
 				self._assigned = bool(consumer.assignment())
 				if msg is None:
+					batch.flush()
 					continue
 				if msg.error():
 					self._record_error(msg.error())
 					continue
-				self._process_record(consumer, msg)
+				self._process_record(consumer, msg, batch)
+			batch.flush(force=True)
 		except Exception as exc:
 			self._record_error(exc)
 			self._ready.set()
 		finally:
 			self._assigned = False
 			if consumer is not None:
-				consumer.close()
+				try:
+					consumer.close()
+				except Exception as exc:
+					self._record_error(f'Kafka close: {exc}')

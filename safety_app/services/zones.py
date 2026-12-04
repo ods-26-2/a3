@@ -230,3 +230,12 @@ def delete_one_zone(expected_zones, zone_id):
 	if current!=expected_zones or zone_id not in {z['zone_id'] for z in current}:
 		raise ValueError('Zonas mudaram; recarregue antes de excluir.')
 	_write_zones([z for z in current if z['zone_id']!=zone_id])
+
+
+@configuration_write
+def delete_all_zones(expected_zones):
+	"""Explicit local draft deletion. Published ZONES/RULES remain immutable."""
+	current = load_zones()
+	if current != expected_zones:
+		raise ValueError('Zonas mudaram; recarregue antes de excluir.')
+	_write_zones([])

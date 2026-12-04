@@ -161,8 +161,8 @@ class IntegratedSimulatorTests(unittest.TestCase):
 					self.assertEqual(e['schema'], 'ods.s2.event')
 					self.assertEqual(e['schema_version'], '1.0')
 					self.assertEqual(e['producer'], 'S2')
-					UUID(e['message_id'])
-					UUID(e['payload']['event_id'])
+					self.assertEqual(UUID(e['message_id']).version, 4)
+					self.assertEqual(UUID(e['payload']['event_id']).version, 4)
 					self.assertIn(e['payload']['phase'], ('STARTED', 'UPDATED', 'ENDED'))
 
 

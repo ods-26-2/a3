@@ -12,7 +12,7 @@ from services.logging_config import record
 import streamlit as st
 import streamlit.components.v1 as components
 
-from services.zones import load_zones, save_zone_monitoring, save_one_zone, delete_one_zone
+from services.zones import load_zones, save_zone_monitoring, save_one_zone, delete_one_zone, delete_all_zones
 from services.zone_preview import saved_zones_frame
 from pages.remote_zones import render_remote_import
 from services import remote_zones as remote
@@ -142,6 +142,19 @@ def render_zone_editor_page():
                 st.rerun()
             except Exception as exc: st.error(str(exc))
     else:
+        if zones:
+            with st.expander('Excluir todas as zonas locais'):
+                st.warning('Apaga somente o cadastro local. Não remove os artefatos imutáveis nem as regras remotas. START ficará bloqueado até cadastrar e publicar novas zonas.')
+                confirm = st.checkbox('Confirmo excluir todas as zonas locais', key='a3_delete_all_confirm')
+                if st.button('Excluir todas as zonas', disabled=not confirm, key='a3_delete_all'):
+                    try:
+                        delete_all_zones(zones)
+                        st.session_state['a3_editor_epoch'] = st.session_state.get('a3_editor_epoch', 0) + 1
+                        st.session_state.pop('a3_pending_geometry', None)
+                        st.session_state['a3_reset_zone_target'] = True
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(str(exc))
         targets={z['zone_id']:z for z in zones}
         if st.session_state.pop('a3_reset_zone_target',False):
             st.session_state['a3_zone_target']='__new__'
