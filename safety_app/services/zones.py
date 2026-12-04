@@ -146,7 +146,7 @@ def _write_zones(result):
 
 
 def to_s1_pixels(zones, source_id, image_width, image_height, enter_hysteresis_ms=500, exit_hysteresis_ms=1500,
-		classes=None, max_occupancy=None):
+		classes=None, max_occupancy=None, *, allow_empty=False):
 	"""Produce the architecture 6c ZONES artifact; NO risk policy goes to S1."""
 	if not isinstance(source_id, str) or not source_id.strip():
 		raise ValueError('source_id required')
@@ -161,7 +161,7 @@ def to_s1_pixels(zones, source_id, image_width, image_height, enter_hysteresis_m
 	clean = validate_zones(zones)
 	if len(clean) != len(zones):
 		raise ValueError('Invalid zones')
-	if not zones:
+	if not zones and not allow_empty:
 		raise ValueError('At least one zone must be configured')
 	converted = []
 	ids = set()
@@ -230,3 +230,12 @@ def delete_one_zone(expected_zones, zone_id):
 	if current!=expected_zones or zone_id not in {z['zone_id'] for z in current}:
 		raise ValueError('Zonas mudaram; recarregue antes de excluir.')
 	_write_zones([z for z in current if z['zone_id']!=zone_id])
+
+
+@configuration_write
+def delete_all_zones(expected_zones):
+	"""Explicit local draft deletion. Published ZONES/RULES remain immutable."""
+	current = load_zones()
+	if current != expected_zones:
+		raise ValueError('Zonas mudaram; recarregue antes de excluir.')
+	_write_zones([])

@@ -37,12 +37,9 @@ def _render_route_editor():
                 routes.append({'grade': grade,
                     'recipients': [v.strip() for v in recipients.split(',') if v.strip()],
                     'channels': channels})
-            confirmed = st.checkbox('Confirmei os destinatários e canais com o responsável pelo S3.')
             submit = st.form_submit_button('Validar e salvar destinatários/canais', type='primary')
         if submit:
             try:
-                if not confirmed:
-                    raise ValueError('Confirme os destinatários e canais antes de salvar.')
                 candidate = {'version': version.strip(), 'routes': routes}
                 reject_demo_version(validate_delivery_policy(candidate))
                 location = save_delivery_policy(candidate)
@@ -112,9 +109,8 @@ def _handle_b6_action(result, alerts, client, clips_page, operator):
 
 
 def render_alerts_page(engine=None, clips_page=None):
-    st.title('Alertas e encaminhamento · A3 / S3')
-    st.caption('Os estados e o histórico dos alertas são fornecidos pelo S3.')
-    _render_route_editor()
+    st.title('Alertas')
+    st.caption('Acompanhe as ocorrências notificadas e gerencie os alertas.')
     if engine is None:
         st.info('Consumidor Kafka indisponível. Consulta e ações S3 bloqueadas.')
         return
@@ -130,7 +126,7 @@ def render_alerts_page(engine=None, clips_page=None):
         with c3:
             severity = st.selectbox('Severidade', ['Todas', *SEVERITIES])
         limit = st.number_input('Quantidade máxima por consulta', min_value=1, max_value=500, value=100, step=10)
-        query = st.form_submit_button('Consultar histórico oficial do S3')
+        query = st.form_submit_button('Consultar histórico')
     if event_id.strip() and not valid_uuid(event_id.strip()):
         st.error('event_id deve ser UUID ou vazio.')
         return
@@ -171,7 +167,7 @@ def render_alerts_page(engine=None, clips_page=None):
         state=selected_state, severity=selected_severity, limit=int(limit))
     operator = st.text_input('Identificador do operador', value=os.getenv('A3_OPERATOR_ID', ''),
         key='a3_s3_action_actor', placeholder='user:<id>')
-    st.subheader('Console de Alertas — B6.3')
+    st.subheader('Console de alertas')
     st.caption('O histórico do broker compartilhado pode incluir ocorrências de outras aplicações. Utilize o ID do evento para uma consulta específica.')
     if alerts:
         callback = render_b6_alert_console(alerts)

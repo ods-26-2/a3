@@ -74,14 +74,14 @@ def _registry_dir(registry_dir):
 	return Path(registry_dir).expanduser().resolve()
 
 
-def _check_artifact(artifact):
+def _check_artifact(artifact, *, allow_empty=False):
 	if not isinstance(artifact, dict) or artifact.get('coordinates') != 'PIXELS':
 		raise ValueError('Expected ZONES with PIXELS coordinates')
 	ids = artifact.get('source_ids')
 	if not isinstance(ids, list) or len(ids) != 1 or not isinstance(ids[0], str) or not ids[0].strip():
 		raise ValueError('PIXELS artifact requires exactly one source_id')
 	zones = artifact.get('zones')
-	if not isinstance(zones, list) or not zones:
+	if not isinstance(zones, list) or (not zones and not allow_empty):
 		raise ValueError('ZONES requires at least one zone')
 	seen = set()
 	for zone in zones:
@@ -151,9 +151,9 @@ def _highest_version(root, artifact_id):
 
 
 @traced('A3 registry', 'Registrar ZONES')
-def register_artifact(artifact, registry_dir, artifact_id=DEFAULT_ARTIFACT_ID, *, base_url=None, min_version=1):
+def register_artifact(artifact, registry_dir, artifact_id=DEFAULT_ARTIFACT_ID, *, base_url=None, min_version=1, allow_empty=False):
 	"""Persist immutable ZONES and descriptor before any Kafka call."""
-	_check_artifact(artifact)
+	_check_artifact(artifact, allow_empty=allow_empty)
 	if not isinstance(artifact_id, str) or not re.fullmatch(r'[a-z0-9_-]+', artifact_id):
 		raise ValueError('Invalid artifact_id')
 	if type(min_version) is not int or not 1 <= min_version < 1000000:
@@ -256,7 +256,7 @@ def send_announcement(registry_dir, version, bootstrap_servers, *, topic=SCHEMA,
 	data = path.read_bytes()
 	if hashlib.sha256(data).hexdigest() != payload.get('hash_sha256'):
 		raise ValueError('Immutable artifact SHA-256 mismatch')
-	_check_artifact(json.loads(data))
+	_check_artifact(json.loads(data), allow_empty=True)
 	# Keep original descriptor values and valid_from; change only transport identity.
 	message = {**original, 'message_id': str(uuid4()), 'published_at': utc_now()}
 	with _registry_lock(root):
@@ -285,8 +285,8 @@ def send_announcement(registry_dir, version, bootstrap_servers, *, topic=SCHEMA,
 @traced('S1', 'Publicar ZONES')
 @configuration_write
 def publish_artifact(artifact, registry_dir, artifact_id=DEFAULT_ARTIFACT_ID,
-		bootstrap_servers=None, *, topic=SCHEMA, kafka_options=None, timeout=15, base_url=None, min_version=1):
-	result = register_artifact(artifact, registry_dir, artifact_id, base_url=base_url, min_version=min_version)
+		bootstrap_servers=None, *, topic=SCHEMA, kafka_options=None, timeout=15, base_url=None, min_version=1, allow_empty=False):
+	result = register_artifact(artifact, registry_dir, artifact_id, base_url=base_url, min_version=min_version, allow_empty=allow_empty)
 	if bootstrap_servers:
 		message = send_announcement(registry_dir, result['version'], bootstrap_servers,
 			topic=topic, kafka_options=kafka_options, timeout=timeout)

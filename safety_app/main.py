@@ -4,16 +4,17 @@ import pandas as pd
 import streamlit as st
 
 from theme import CUSTOM_CSS
-from components.layout import render_header
-from pages.zone_editor import render_zone_editor_page
+from pages.zone_editor import render_zone_editor_page, render_legacy_zone_delivery
 from pages.debug_logs import render_debug_logs
 from services.logging_config import record, redact
 from pages.dashboard import render_dashboard_page
 from pages.clips import render_clips_page
 from pages.risk_matrix import render_risk_matrix_page
 from pages.contracts import render_contracts_page
-from pages.alerts import render_alerts_page
+from pages.alerts import render_alerts_page, _render_route_editor
 from pages.connectivity import render_connectivity_page
+from pages.monitoring import render_monitoring
+from components.violations_chart import render_registration_latency_component
 from services.kafka_engine import A3KafkaEngine, DISPLAY_COLUMNS
 from services.kafka_config import get_kafka_bootstrap_servers
 from services.operational_readiness import operational_readiness
@@ -23,102 +24,115 @@ from services.live_configuration import load_live_risk_policy, load_live_deliver
 
 @st.cache_resource(show_spinner=False)
 def get_kafka_engine(brokers, publish_alerts):
-    """One consumer per server process; no demo configuration fallback."""
     engine = A3KafkaEngine(brokers=brokers, publish_alerts=publish_alerts,
         policy_provider=load_live_risk_policy,
         delivery_policy_provider=load_live_delivery_policy, event_filter=owns_event)
-    record("A3", "Consumidor operacional", "Inicializando")
+    record('A3','Consumidor operacional','Inicializando')
     engine.start()
-    record("A3", "Consumidor operacional", "Consumidor iniciado")
+    record('A3','Consumidor operacional','Consumidor iniciado')
     return engine
 
 
+@st.cache_resource(show_spinner=False)
+def get_history_view():
+    # Local read projection only. Never start a second consumer or send commands.
+    return A3KafkaEngine(brokers='',publish_alerts=False)
+
+
 def main():
-    st.set_page_config(page_title='Sistema de Monitoramento de Zonas de Risco', layout='wide')
-    st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
+    st.set_page_config(page_title='A3 | Monitoramento de segurança',layout='wide')
+    st.markdown(CUSTOM_CSS,unsafe_allow_html=True)
     brokers = get_kafka_bootstrap_servers()
     readiness_errors = operational_readiness()
-    wants_alerts = os.getenv('A3_PUBLISH_S3_ALERTS', '0').strip() == '1'
-    exclusive = os.getenv('A3_S3_COMMANDS_EXCLUSIVE', '0').strip() == '1'
+    wants_alerts = os.getenv('A3_PUBLISH_S3_ALERTS','0').strip()=='1'
+    exclusive = os.getenv('A3_S3_COMMANDS_EXCLUSIVE','0').strip()=='1'
     publish_alerts = wants_alerts and exclusive
-    if wants_alerts and not exclusive:
-        st.warning('Envio de comandos A3→S3 bloqueado: confirme a exclusividade do encaminhamento antes de habilitá-lo.')
     engine = None
-    if readiness_errors:
-        st.sidebar.warning('Configuração operacional pendente')
-        with st.expander('Requisitos para iniciar o monitoramento', expanded=True):
-            for error in readiness_errors:
-                st.error(error)
-    else:
+    engine_error = None
+    if not readiness_errors:
         try:
-            candidate = get_kafka_engine(brokers, publish_alerts)
-            if not candidate.is_ready():
-                candidate.start()
-            if not candidate.is_ready():
-                raise RuntimeError(candidate.last_error or "Sem atribuição de partições Kafka")
+            candidate = get_kafka_engine(brokers,publish_alerts)
+            if not candidate.is_ready(): candidate.start()
+            if not candidate.is_ready(): raise RuntimeError(candidate.last_error or 'Sem atribuição de partições Kafka')
             engine = candidate
-            st.sidebar.success('Kafka conectado; consumidor A3 iniciado.')
-            st.sidebar.caption(f'Broker: {brokers}')
-            st.sidebar.caption('Aguardando dados dos componentes quando não houver ocorrências.')
-            st.sidebar.caption('Publicação A3→S3 habilitada' if publish_alerts else 'Publicação A3→S3 desabilitada')
-            st.sidebar.button('Atualizar eventos Kafka', key='a3_refresh_kafka')
         except Exception as exc:
-            engine = None
-            st.sidebar.error('Consumidor Kafka indisponível')
-            record("Kafka", "Consumidor operacional", exc, "ERROR")
-            st.error(f'Não foi possível utilizar o consumidor Kafka: {redact(exc)}')
-
-    def show_clips():
-        render_header()
-        render_clips_page()
-
-    def show_alerts():
-        render_header()
-        render_alerts_page(engine=engine, clips_page=clips_page)
-
-    clips_page = st.Page(show_clips, title='Clipes', icon='🎬', url_path='clips')
-    alerts_page = st.Page(show_alerts, title='Alertas S3', icon='🚨', url_path='alerts')
+            engine_error = redact(exc)
+            record('Kafka','Consumidor operacional',exc,'ERROR')
+    history_view = engine if engine is not None else get_history_view()
 
     def show_dashboard():
-        render_header()
-        if engine is None:
-            st.info('Monitoramento indisponível. Configure as zonas e a matriz de risco, e verifique a conexão Kafka.')
-            render_dashboard_page(pd.DataFrame(columns=DISPLAY_COLUMNS))
-            return
+        st.title('Dashboard')
+        st.caption('Acompanhe as ocorrências e controle o monitoramento das áreas de segurança.')
         @st.fragment(run_every=1.0)
         def live_dashboard():
-            render_dashboard_page(engine.snapshot_violations(for_dashboard=True), clips_page=clips_page,
-                matrix_audit=engine.snapshot_decisions(), alerts_page=alerts_page)
+            render_monitoring(engine)
+            render_dashboard_page(history_view.snapshot_violations(for_dashboard=True),
+                clips_page=clips_page,alerts_page=alerts_page,events=history_view.snapshot_all_events())
         live_dashboard()
 
-    def show_zone_editor():
-        render_header()
+    def show_zones():
         render_zone_editor_page()
 
-    def show_risk_matrix():
-        render_header()
-        render_risk_matrix_page()
+    def show_alerts():
+        render_alerts_page(engine=engine,clips_page=clips_page)
 
-    def show_contracts():
-        render_header()
-        render_contracts_page()
+    def show_clips():
+        st.page_link(dashboard_page,label='Voltar ao Dashboard',icon=':material/arrow_back:')
+        render_clips_page()
 
-    navigation = st.navigation([
-        st.Page(show_dashboard, title='Dashboard', icon='📊', default=True),
-        st.Page(show_zone_editor, title='Editor de zonas', icon='🗺️'),
-        st.Page(show_risk_matrix, title='Matriz de decisão', icon='🛡️'),
-        st.Page(show_contracts, title='RULES / ROUTING', icon='📋'),
-        st.Page(lambda: render_connectivity_page(engine), title='Diagnóstico operacional', icon='🌐'),
-        st.Page(render_debug_logs, title="Logs de execução", icon="🧾"),
-        alerts_page,
-        clips_page,
-    ])
+    def show_advanced():
+        st.title('Configurações avançadas')
+        st.caption('Administração, integrações e diagnóstico técnico.')
+        section=st.selectbox('Seção',['Desempenho','Diagnóstico operacional','Logs de execução','Matriz de decisão','Rules e roteamento','Entrega de zonas','Destinatários de alertas'],key='a3_advanced_section')
+        if section=='Desempenho':
+            @st.fragment(run_every=3.0)
+            def performance():
+                df=history_view.snapshot_violations()
+                render_registration_latency_component(df)
+                if engine:
+                    st.write('Atraso do consumidor (mensagens)'); st.json(engine.consumer_lag())
+                if not df.empty:
+                    st.subheader('Medições detalhadas')
+                    seconds=df.copy()
+                    for field in ('Latência (ms)','Latência Dashboard (ms)'):
+                        seconds[field.replace('(ms)','(s)')]=(seconds[field]/1000).round(3)
+                    st.dataframe(seconds,hide_index=True)
+                    st.download_button('Exportar medições completas',seconds.to_csv(index=False),'a3_desempenho.csv','text/csv')
+                st.subheader('Auditoria de decisões')
+                decisions=history_view.snapshot_decisions()
+                if decisions:
+                    st.dataframe(pd.DataFrame([{'event_id':eid,**d,'reasons':'; '.join(d.get('reasons',[]))} for eid,d in decisions.items()]),hide_index=True)
+            performance()
+        elif section=='Diagnóstico operacional':
+            for error in readiness_errors: st.error(error)
+            if engine_error: st.error(engine_error)
+            if wants_alerts and not exclusive: st.warning('Comandos S3 bloqueados: exclusividade não configurada.')
+            render_connectivity_page(engine)
+        elif section=='Logs de execução': render_debug_logs()
+        elif section=='Matriz de decisão': render_risk_matrix_page()
+        elif section=='Rules e roteamento': render_contracts_page()
+        elif section=='Entrega de zonas': render_legacy_zone_delivery()
+        else: _render_route_editor()
+
+    dashboard_page=st.Page(show_dashboard,title='Dashboard',icon=':material/dashboard:',default=True)
+    zones_page=st.Page(show_zones,title='Editor de Zonas',icon=':material/map:',url_path='zones')
+    alerts_page=st.Page(show_alerts,title='Alertas',icon=':material/notifications:',url_path='alerts')
+    advanced_page=st.Page(show_advanced,title='Configurações avançadas',icon=':material/settings:',url_path='advanced')
+    clips_page=st.Page(show_clips,title='Gravações',url_path='clips')
+    navigation=st.navigation([dashboard_page,zones_page,alerts_page,advanced_page,clips_page],position='hidden')
+    with st.sidebar:
+        st.markdown('### A3 | Segurança')
+        st.caption('Monitoramento de áreas de risco')
+        st.divider()
+        for page in (dashboard_page,zones_page,alerts_page): st.page_link(page)
+        st.divider()
+        st.page_link(advanced_page)
     try:
         navigation.run()
     except Exception as exc:
-        record("A3", "Interface", f"{type(exc).__name__}: {exc}", "ERROR")
-        st.error("Erro na interface: " + redact(exc))
+        record('A3','Interface',f'{type(exc).__name__}: {exc}','ERROR')
+        st.error('Erro na interface: '+redact(exc))
 
 
-if __name__ == '__main__':
+if __name__=='__main__':
     main()
