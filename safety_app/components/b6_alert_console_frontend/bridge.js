@@ -2,7 +2,17 @@
 import { AlertConsole } from './b6_alert_console.js';
 
 const send = (type, fields = {}) => window.parent.postMessage({isStreamlitMessage: true, type, ...fields}, '*');
-const reportHeight = () => send('streamlit:setFrameHeight', {height: Math.max(260, document.documentElement.scrollHeight + 16)});
+// Measure content, not the iframe viewport, to avoid a resize feedback loop.
+let lastHeight = 0;
+const reportHeight = () => {
+  const root = document.getElementById('a3-b6-alerts');
+  const height = Math.max(260, Math.ceil(root.getBoundingClientRect().height) + 8);
+  if (height === lastHeight) return;
+  lastHeight = height;
+  send('streamlit:setFrameHeight', {height});
+};
+const heightObserver = new ResizeObserver(() => requestAnimationFrame(reportHeight));
+heightObserver.observe(document.getElementById('a3-b6-alerts'));
 const action = (kind, alertId = null, timestamp = null) => {
   send('streamlit:setComponentValue', {value: {
     kind, alert_id: alertId, timestamp,

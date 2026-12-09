@@ -68,8 +68,8 @@ def render_remote_import(width, height):
             st.warning('A versão selecionada não apareceu nas posições recentes do S1. Confirme com o responsável pelo S1 antes de importar.')
         previous=load_zones()
         confirm_key='a3_remote_confirm_'+rs.digest([version,sha,w,h,previous])[:20]
-        confirm=st.checkbox('Confirmo a versão atualmente instalada no S1, resolução e substituição das zonas locais. Nenhum anúncio ZONES será enviado.',key=confirm_key)
-        if st.button('Importar e reutilizar versão remota',type='primary',disabled=not(valid and confirm)):
+        st.caption('Importar substitui o rascunho local pela versão instalada no S1. Nenhum anúncio será enviado.')
+        if st.button('Importar e reutilizar versão remota',type='primary',disabled=not valid):
             try:
                 remote.import_zones(raw,version,sha,int(w),int(h),expected_zones=previous,rules_floor=int(floor),descriptor=desc)
                 st.session_state.pop('a3_remote_download',None)

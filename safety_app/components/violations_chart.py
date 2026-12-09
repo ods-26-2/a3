@@ -55,12 +55,13 @@ def render_registration_latency_component(df: pd.DataFrame):
             continue
         values = valid[metric]
         cols = st.columns(3)
-        cols[0].metric('Média', f'{values.mean():.1f} ms')
-        cols[1].metric('Mínima', f'{values.min():g} ms')
-        cols[2].metric('Máxima', f'{values.max():g} ms')
+        cols[0].metric('Média', f'{values.mean()/1000:.2f} s')
+        cols[1].metric('Mínima', f'{values.min()/1000:.2f} s')
+        cols[2].metric('Máxima', f'{values.max()/1000:.2f} s')
         valid = valid.sort_values(time_col)
-        valid[metric] = valid[metric].astype(float)
-        fig = px.scatter(valid, x=time_col, y=metric, color='Nome da câmera',
+        seconds_col = metric.replace('(ms)', '(s)')
+        valid[seconds_col] = valid[metric].astype(float)/1000
+        fig = px.scatter(valid, x=time_col, y=seconds_col, color='Nome da câmera',
                          hover_data=['Zona (ID)', 'ID do evento'])
         fig.update_traces(marker={'size': 9})
         st.plotly_chart(fig, use_container_width=True, key='a3_latency_' + metric)

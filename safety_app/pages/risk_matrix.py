@@ -93,12 +93,9 @@ def render_risk_matrix_page():
                 'movement': st.column_config.SelectboxColumn('movement',
                     options=['*', 'ENTER', 'EXIT', 'MOVING', 'STATIONARY', 'UNKNOWN'], required=True),
             })
-        confirmed = st.checkbox('Confirmei as regras, os limites e a versão da política operacional.')
         submit = st.form_submit_button('Validar e salvar política A3', type='primary')
     if submit:
         try:
-            if not confirmed:
-                raise ValueError('Confirme os parâmetros e as regras antes de salvar.')
             if any(value == 'UNCONFIGURED' for value in choices.values()):
                 raise ValueError('Defina o nível de risco de todas as zonas cadastradas.')
             candidate = deepcopy(policy)

@@ -44,26 +44,6 @@ def render_connectivity_page(engine=None):
         st.warning(redact(exc))
     st.caption('Consumidor A3: ' + ('pronto' if engine and engine.is_ready() else 'indisponível'))
     st.caption('A3→S3: ' + ('comandos habilitados' if engine and engine.publish_alerts else 'comandos desabilitados; verificar ROUTING separadamente'))
-    st.subheader('Controle da simulação')
-    st.info('START solicita VER6 ao I1 sem force. RULES serão sincronizadas e confirmadas antes de enviar START. STOP confirma entrega ao broker; não há ACK de liberação do I1. A observação continua após STOP.')
-    authorized = st.checkbox('Autorizo a execução VER6 e o envio do conjunto completo de RULES salvas do A3 ao S2 (inclusive vazio se não houver condições).')
-    snapshot = control.snapshot()
-    ttl = st.number_input('TTL (s)', min_value=15, max_value=600, value=60, disabled=snapshot['busy'])
-    duration = st.number_input('Duração máxima da solicitação (min)', min_value=1, max_value=120, value=30, disabled=snapshot['busy'])
-    left, right = st.columns(2)
-    if left.button('Iniciar simulação', type='primary', disabled=not authorized or snapshot['busy'] or not broker):
-        try:
-            with st.spinner('Verificando prontidão, RULES e consumidor…'):
-                info = start_ready(broker, engine, control, observer, int(ttl), int(duration)*60)
-            st.success(f'RULES {info["version"]} confirmadas; START entregue ao broker.')
-        except Exception as exc:
-            st.error('Solicitação não confirmada: ' + redact(exc))
-    if right.button('Parar simulação', disabled=not authorized or not broker):
-        try:
-            control.stop()
-            st.success('STOP entregue ao broker; observação de drenagem em curso.')
-        except Exception as exc:
-            st.error('STOP não confirmado: ' + redact(exc))
     @st.fragment(run_every=3)
     def runtime():
         current = control.snapshot()

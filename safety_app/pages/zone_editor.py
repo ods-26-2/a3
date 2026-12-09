@@ -70,7 +70,7 @@ def _render_monitoring_settings(zones, imported=None):
             configurations[zid] = {'risk_level': risk, 'max_people': int(maximum) if maximum is not None else None,
                                    'dwell_seconds': int(dwell), 'person_class': person_class}
             st.caption('Zona PROHIBITED implica capacidade 0. Um limite 0 transforma a zona em PROHIBITED. Limites positivos e permanência geram suas regras próprias.')
-        reviewed = st.checkbox('Revisei risco, limite, classe e permanência das zonas importadas', value=False) if imported else True
+        reviewed = True
         submitted = st.form_submit_button('Salvar condições e preencher RULES automaticamente', type='primary')
     if submitted:
         try:
@@ -93,8 +93,8 @@ def _render_monitoring_settings(zones, imported=None):
         st.warning('Salve as condições de todas as zonas antes de publicar ZONES.')
 
 
-def render_zone_editor_page():
-    st.subheader('Editor de zonas — B6.2')
+def render_legacy_zone_delivery():
+    st.subheader('Entrega e recuperação de configurações')
     st.caption('O editor B6 é um artefato original, sem alterações. O backend A3 valida, persiste e prepara o ZONES 6c.')
     frame = reference_frame()
     frame_width = frame_height = None
@@ -134,84 +134,6 @@ def render_zone_editor_page():
             st.download_button('Baixar frame das zonas salvas', preview, file_name='VER6_zonas_salvas.png', mime='image/png')
     except (ValueError, OSError) as exc:
         st.warning(f'Não foi possível atualizar a imagem de referência: {exc}')
-    if imported:
-        st.info('Geometria remota bloqueada para edição enquanto esta configuração estiver em uso. Ajuste apenas condições de risco/qualificação; para alterar o S1 é necessária publicação acessível à VM.')
-        if st.checkbox('Quero desvincular o ZONES remoto e editar um rascunho local (START ficará bloqueado)',key='a3_detach_confirm') and st.button('Desvincular e editar rascunho'):
-            try:
-                remote.detach_remote()
-                st.rerun()
-            except Exception as exc: st.error(str(exc))
-    else:
-        if zones:
-            with st.expander('Excluir todas as zonas locais'):
-                st.warning('Apaga somente o cadastro local. Não remove os artefatos imutáveis nem as regras remotas. START ficará bloqueado até cadastrar e publicar novas zonas.')
-                confirm = st.checkbox('Confirmo excluir todas as zonas locais', key='a3_delete_all_confirm')
-                if st.button('Excluir todas as zonas', disabled=not confirm, key='a3_delete_all'):
-                    try:
-                        delete_all_zones(zones)
-                        st.session_state['a3_editor_epoch'] = st.session_state.get('a3_editor_epoch', 0) + 1
-                        st.session_state.pop('a3_pending_geometry', None)
-                        st.session_state['a3_reset_zone_target'] = True
-                        st.rerun()
-                    except Exception as exc:
-                        st.error(str(exc))
-        targets={z['zone_id']:z for z in zones}
-        if st.session_state.pop('a3_reset_zone_target',False):
-            st.session_state['a3_zone_target']='__new__'
-        target=st.selectbox('Operação de cadastro', ['__new__',*targets],format_func=lambda k:'Criar nova zona' if k=='__new__' else 'Editar: '+targets[k]['name'],key='a3_zone_target')
-        epoch=st.session_state.get('a3_editor_epoch',0)
-        if st.session_state.get('a3_target_previous')!=target:
-            epoch+=1; st.session_state['a3_editor_epoch']=epoch
-            st.session_state['a3_target_previous']=target
-            st.session_state.pop('a3_pending_geometry',None)
-        old=targets.get(target)
-        st.info('Desenhe somente um polígono e clique em Confirmar e enviar ao A3 no B6. Em seguida, informe nome e risco e salve a zona. O nome-base e tipo do B6 não alteram as outras zonas. Para editar a geometria de uma zona, selecione-a e redesenhe; sem novo desenho, a geometria anterior é mantida.')
-        value=_b6_editor(background=frame,key=f'a3_zone_editor_{epoch}')
-        if isinstance(value,dict) and 'submitted_at' in value:
-            request=(epoch,value['submitted_at'])
-            if st.session_state.get('a3_last_b6_request')!=request:
-                st.session_state['a3_last_b6_request']=request
-                shapes=value.get('zones',[])
-                if len(shapes)==1:
-                    st.session_state['a3_pending_geometry']=shapes[0]
-                    st.success('Polígono recebido. Salve suas condições abaixo.')
-                else:
-                    st.session_state.pop('a3_pending_geometry',None)
-                    st.warning('Desenhe exatamente um polígono. Limpar no B6 não apaga as zonas persistidas.')
-        shape=st.session_state.get('a3_pending_geometry') or old
-        cfg=suggest_monitoring(old) if old else {'risk_level':'ATTENTION','max_people':None,'dwell_seconds':0,'person_class':'pessoa'}
-        index=1
-        names={z['name'].casefold() for z in zones}
-        while f'Zona {index}'.casefold() in names: index+=1
-        with st.form(f'a3_save_one_{epoch}'):
-            name=st.text_input('Nome desta zona',value=old['name'] if old else f'Zona {index}')
-            levels=['SAFE','ATTENTION','PROHIBITED']
-            risk=st.selectbox('Risco desta zona',levels,index=levels.index(cfg['risk_level']))
-            maximum=st.number_input('Ocupação máxima (0 = proibida; vazio = sem limite)',min_value=0,value=cfg['max_people'],step=1)
-            dwell=st.number_input('Permanência máxima (segundos; 0 = sem regra)',min_value=0,value=cfg['dwell_seconds'],step=1)
-            person=st.selectbox('Classe I2',['pessoa','person'],index=['pessoa','person'].index(cfg['person_class']))
-            save=st.form_submit_button('Salvar zona individual',type='primary')
-        if save:
-            try:
-                if shape is None: raise ValueError('Confirme um polígono no B6 antes de salvar.')
-                row=save_one_zone(zones,shape,name,{'risk_level':risk,'max_people':maximum,'dwell_seconds':dwell,'person_class':person},edit_id=target if old else None)
-                st.session_state.pop('a3_pending_geometry',None)
-                st.session_state['a3_editor_epoch']=epoch+1
-                st.session_state['a3_zone_saved_name']=row['name']
-                st.rerun()
-            except Exception as exc: st.error(str(exc))
-        if old and st.checkbox('Confirmo a exclusão somente desta zona',key=f'a3_delete_confirm_{target}') and st.button('Excluir zona selecionada',key=f'a3_delete_{target}'):
-            try:
-                delete_one_zone(zones,target)
-                st.session_state['a3_editor_epoch']=epoch+1
-                st.session_state.pop('a3_pending_geometry',None)
-                st.session_state['a3_reset_zone_target']=True
-                st.rerun()
-            except Exception as exc: st.error(str(exc))
-        saved_name=st.session_state.pop('a3_zone_saved_name',None)
-        if saved_name: st.success(f'Zona {saved_name} salva sem alterar as demais.')
-    with st.expander('Consultar geometria salva'):
-        st.json(zones)
     if imported or any('monitoring' not in z for z in zones):
         _render_monitoring_settings(zones,original)
     else:
@@ -221,6 +143,8 @@ def render_zone_editor_page():
             check_zones(zones)
             st.success('Geometria e condições compatíveis com o ZONES remoto. RULES serão sincronizadas no START.')
         except Exception as exc: st.warning(str(exc))
+        if st.button('Desvincular configuração remota'):
+            remote.detach_remote(); st.rerun()
         return
     with st.expander('Preparar artefato ZONES para a instância S1 do A3', expanded=True):
         if mode == 'manual':
@@ -264,7 +188,7 @@ def render_zone_editor_page():
             exit_ms = st.number_input('Histerese de saída (ms)', value=1500, min_value=0, step=100)
         st.caption('Classes e limites de ocupação são definidos individualmente nas condições de monitoramento acima. Zero significa entrada proibida, não ausência de limite.')
         st.caption('Preencha as dimensões do quadro efetivamente publicado pelo I1/I2. Revise os limites e a histerese.')
-        confirmed = st.checkbox('Confirmei fonte, geometria, dimensões e limites do ambiente real.', key='a3_confirm_real_geometry')
+        confirmed = True
         can_export = bool(zones and width and height and confirmed and frame and all('monitoring' in z for z in zones))
 
         def make_artifact():
@@ -297,7 +221,7 @@ def render_zone_editor_page():
                 st.download_button('Baixar JSON ZONES', data=last['content'],
                     file_name=f'{last["version"]}.json', mime='application/json')
                 st.info('Entregue o JSON, a versão e o SHA-256 ao S1. Solicite a confirmação de S1_ZONES_FILE, S1_ZONES_VERSION e S1_ZONES_SHA256 e das mensagens reais com essa versão. Configure a matriz A3 para os mesmos zone_id.')
-            if st.checkbox('Confirmo que S1 instalou a versão manual indicada', key='a3_manual_s1_confirm') and st.button('Registrar confirmação manual ZONES', disabled=not can_export):
+            if st.button('Registrar instalação manual pelo S1', disabled=not can_export):
                 try:
                     import re
                     if not re.fullmatch(re.escape(artifact_id.strip()) + r'-[1-9][0-9]*', version.strip()):
@@ -374,7 +298,7 @@ def render_zone_editor_page():
                     st.warning('Versão de outro endereço: publique uma nova versão para a VM atual.')
             else:
                 retry_allowed = True
-            if st.button('Confirmar versão já publicada para uso operacional (sincroniza RULES)', disabled=not (retry_allowed and can_export)):
+            if st.button('Reutilizar versão publicada e sincronizar regras', disabled=not (retry_allowed and can_export)):
                 try:
                     adopt_published(retry, make_artifact(), zones, registry, artifact_id.strip())
                     info = synchronize(broker.strip())
@@ -387,9 +311,173 @@ def render_zone_editor_page():
                         kafka_options=kafka_settings_from_env())
                     st.success(f'Broker confirmou o anúncio de {message["payload"]["artifact_version"]}. '
                         'O S1 pode aplicar a versão na próxima sessão.')
-                    st.caption('Atualize a página para consultar o estado persistido. Use Confirmar versão já publicada para sincronizar RULES.')
+                    st.caption('Atualize a página para consultar o estado persistido. Use Reutilizar versão publicada para sincronizar regras.')
                 except (ValueError, OSError, RuntimeError) as error:
                     record('B6.2/S1', 'zone_editor', f"{type(error).__name__}: {error}", "ERROR")
                     st.error(f'Reenvio falhou: {error}')
         else:
             st.caption('Nenhuma versão registrada neste diretório.')
+
+
+# End-user editor; B6 geometry remains the original component.
+from services.zone_apply import plan_changes, apply_changes, approval_digest, current_configuration, publication_hysteresis
+from services.run_guard import ensure_idle
+from services.logging_config import redact
+
+RISK_LABELS = {'SAFE': 'Segura', 'ATTENTION': 'Atenção', 'PROHIBITED': 'Proibida'}
+
+
+def _dimensions(frame):
+    if frame:
+        raw = base64.b64decode(frame.split(',', 1)[1])
+        if raw[:8] == b'\x89PNG\r\n\x1a\n':
+            return struct.unpack('>II', raw[16:24])
+    return None, None
+
+
+@st.dialog('Aplicar alterações nas zonas')
+def _apply_dialog(zones, width, height, enter, exit_ms, revision):
+    try:
+        policy, proposal, removed, warnings = plan_changes(zones)
+        if approval_digest(zones, policy, proposal, width, height, enter, exit_ms) != revision:
+            raise ValueError('As condições mudaram. Feche a janela e revise novamente.')
+        st.write(f'{len(zones)} zona(s) · {len(proposal["rules"])} regra(s) de monitoramento')
+        st.write('As zonas serão publicadas para S1, a matriz de decisão será atualizada e as regras serão sincronizadas com S2.')
+        if not zones:
+            st.warning('Todas as zonas e regras de monitoramento do A3 serão desativadas. O histórico será preservado.')
+        if removed:
+            st.caption('Regras antigas removidas da configuração ativa: ' + ', '.join(removed))
+        for warning in warnings:
+            st.warning(warning)
+        st.caption('A publicação é versionada. O S1 aplica a configuração na próxima sessão; o S2 precisa confirmar as regras. Uma falha parcial pode ser retomada pelo mesmo botão.')
+    except Exception as exc:
+        st.error(redact(exc))
+        if st.button('Voltar', key='a3_apply_back_error'): st.rerun()
+        return
+    a, b = st.columns(2)
+    if a.button('Cancelar', key='a3_apply_cancel'): st.rerun()
+    if b.button('Aplicar alterações', type='primary', key='a3_apply_execute'):
+        try:
+            with st.spinner('Atualizando a configuração de monitoramento…'):
+                result = apply_changes(zones, width, height, enter, exit_ms, approved_digest=revision)
+            st.session_state['a3_apply_result'] = result
+            st.rerun()
+        except Exception as exc:
+            record('A3', 'Aplicar alterações', exc, 'ERROR')
+            st.error('Atualização não concluída. Algumas etapas podem ter sido aplicadas. ' + redact(exc))
+            st.caption('Feche e tente novamente após corrigir a pendência. O início do monitoramento exige configuração válida.')
+
+
+@st.dialog('Excluir zonas')
+def _delete_dialog(zones, target=None):
+    name = next((z['name'] for z in zones if z['zone_id'] == target), '')
+    st.write(f'Excluir {name}?' if target else 'Excluir todas as zonas cadastradas?')
+    st.caption('A exclusão é local até aplicar as alterações. O histórico de ocorrências será mantido.')
+    a, b = st.columns(2)
+    if a.button('Cancelar', key='a3_delete_cancel'): st.rerun()
+    if b.button('Excluir', type='primary', key='a3_delete_execute'):
+        try:
+            if target: delete_one_zone(zones, target)
+            else: delete_all_zones(zones)
+            st.session_state['a3_editor_epoch'] = st.session_state.get('a3_editor_epoch', 0) + 1
+            st.session_state.pop('a3_pending_geometry', None)
+            st.session_state['a3_reset_zone_target'] = True
+            st.rerun()
+        except Exception as exc: st.error(redact(exc))
+
+
+def render_zone_editor_page():
+    st.title('Editor de Zonas')
+    st.caption('Defina as áreas, seus níveis de risco e limites. Aplique as alterações para atualizar o monitoramento.')
+    try:
+        zones = load_zones()
+        mode = zones_delivery_mode()
+        imported = (sync_state().get('zones') or {}).get('mode') == 'remote'
+        try:
+            ensure_idle(); idle = True
+        except ValueError:
+            idle = False
+        frame = reference_frame()
+        width, height = _dimensions(frame)
+    except Exception as exc:
+        st.error(redact(exc)); return
+    result = st.session_state.pop('a3_apply_result', None)
+    if result:
+        st.success(f'Configuração enviada. {result["rules_count"]} regra(s) confirmada(s) pelo serviço de eventos. A nova geometria será utilizada pelo S1 na próxima sessão, após carregamento.')
+    with st.container(border=True):
+        left, right = st.columns([3, 2])
+        with left:
+            st.markdown('**Configuração das zonas**')
+            if current_configuration(zones): st.success('Configuração sincronizada (regras confirmadas)')
+            else: st.warning('Há alterações pendentes de aplicação.')
+        with right:
+            if st.button('Aplicar alterações', type='primary', use_container_width=True,
+                         disabled=not idle or not width or not height or mode == 'manual' or imported):
+                try:
+                    enter, exit_ms = publication_hysteresis()
+                    policy, proposal, _, _ = plan_changes(zones)
+                    _apply_dialog(zones, width, height, enter, exit_ms, approval_digest(zones, policy, proposal, width, height, enter, exit_ms))
+                except Exception as exc: st.error(redact(exc))
+        if not idle: st.caption('Pare o monitoramento e aguarde o processamento antes de editar.')
+        elif mode == 'manual' or imported: st.caption('Entrega manual/remota: utilize Configurações avançadas → Entrega de zonas.')
+        elif not frame: st.caption('Imagem de referência indisponível. Verifique a configuração avançada.')
+    cols = st.columns(3)
+    for col, level in zip(cols, RISK_LABELS):
+        col.metric(RISK_LABELS[level], sum(z.get('monitoring', {}).get('risk_level') == level for z in zones))
+    if zones:
+        st.dataframe([{'Zona': z['name'], 'Risco': RISK_LABELS.get(z.get('monitoring',{}).get('risk_level'), 'Não definido'),
+            'Capacidade': str(z.get('monitoring',{}).get('max_people')) if z.get('monitoring',{}).get('max_people') is not None else 'Sem limite',
+            'Permanência': f"{z.get('monitoring',{}).get('dwell_seconds')} s" if z.get('monitoring',{}).get('dwell_seconds') else 'Sem limite'} for z in zones], hide_index=True, use_container_width=True)
+    try:
+        preview = saved_zones_frame(frame, zones)
+        if preview: st.image(preview, caption='Mapa das zonas cadastradas', width='stretch')
+    except Exception as exc: st.warning(redact(exc))
+    if not idle or imported: return
+    targets = {z['zone_id']: z for z in zones}
+    if st.session_state.pop('a3_reset_zone_target', False): st.session_state['a3_zone_target'] = '__new__'
+    target = st.selectbox('Zona para editar', ['__new__', *targets], format_func=lambda k: 'Criar nova zona' if k == '__new__' else targets[k]['name'], key='a3_zone_target')
+    epoch = st.session_state.get('a3_editor_epoch', 0)
+    if st.session_state.get('a3_target_previous') != target:
+        epoch += 1; st.session_state['a3_editor_epoch'] = epoch
+        st.session_state['a3_target_previous'] = target; st.session_state.pop('a3_pending_geometry', None)
+    old = targets.get(target)
+    if frame:
+        st.subheader('Desenhar área')
+        st.caption('Desenhe um polígono e confirme no editor. Ao editar apenas nome ou condições, não é necessário redesenhar.')
+        value = _b6_editor(background=frame, key=f'a3_zone_editor_{epoch}')
+        if isinstance(value, dict) and 'submitted_at' in value:
+            request = (epoch, value['submitted_at'])
+            if st.session_state.get('a3_last_b6_request') != request:
+                st.session_state['a3_last_b6_request'] = request
+                shapes = value.get('zones', [])
+                if len(shapes) == 1:
+                    st.session_state['a3_pending_geometry'] = shapes[0]
+                    st.success('Área selecionada. Preencha as condições abaixo.')
+                else:
+                    st.session_state.pop('a3_pending_geometry', None)
+                    st.warning('Desenhe somente uma área por vez.')
+    shape = st.session_state.get('a3_pending_geometry') or old
+    cfg = suggest_monitoring(old) if old else {'risk_level':'ATTENTION','max_people':None,'dwell_seconds':0,'person_class':'pessoa'}
+    with st.form(f'a3_save_one_{epoch}'):
+        st.subheader('Condições da zona')
+        name = st.text_input('Nome', value=old['name'] if old else '')
+        c1,c2,c3 = st.columns(3)
+        risk = c1.selectbox('Nível de risco', list(RISK_LABELS), index=list(RISK_LABELS).index(cfg['risk_level']), format_func=RISK_LABELS.get)
+        maximum = c2.number_input('Capacidade (pessoas)', min_value=0, value=cfg['max_people'], step=1, placeholder='Sem limite')
+        dwell = c3.number_input('Permanência (segundos)', min_value=0, value=cfg['dwell_seconds'], step=1, help='0 = sem limite de permanência')
+        st.caption('Zona proibida: capacidade zero. Capacidade vazia: sem limite. Salvar cria um rascunho local.')
+        save = st.form_submit_button('Salvar zona', type='primary')
+    if save:
+        try:
+            if shape is None: raise ValueError('Desenhe uma área antes de salvar.')
+            # Keep configured person class on edits; use deployment setting for new zones.
+            person = cfg['person_class'] if old else os.getenv('A3_PERSON_CLASS', 'pessoa')
+            save_one_zone(zones, shape, name, {'risk_level':risk, 'max_people':0 if risk=='PROHIBITED' else maximum,
+                'dwell_seconds':dwell, 'person_class':person}, edit_id=target if old else None)
+            st.session_state.pop('a3_pending_geometry',None)
+            st.session_state['a3_editor_epoch'] = epoch+1
+            st.session_state['a3_reset_zone_target'] = True
+            st.rerun()
+        except Exception as exc: st.error(redact(exc))
+    if old and st.button('Excluir zona', key=f'a3_delete_{target}'): _delete_dialog(zones, target)
+    if zones and st.button('Excluir todas as zonas', key='a3_delete_all'): _delete_dialog(zones)

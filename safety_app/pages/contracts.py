@@ -166,8 +166,7 @@ def render_contracts_page():
 		version = st.text_input('Versão RULES registrada',
 			value=st.session_state.get('a3_last_rules_artifact', ''), key='a3_rules_version')
 		st.caption('A versão registrada é preenchida automaticamente. Antes de START o A3 reenvia automaticamente as regras vigentes. O envio é bloqueado se o rascunho ou as condições das zonas mudaram. Resposta esperada: ods.s2.rules.reply.')
-		confirmed = st.checkbox('Confirmei com o responsável do S2 que este envio contém o conjunto completo de regras autorizado para a instância.', key='a3_confirm_rules_replacement')
-		if st.button('Enviar comando ods.s2.rules.command (após registro)', key='a3_send_rules', disabled=not confirmed):
+		if st.button('Enviar comando ods.s2.rules.command (após registro)', key='a3_send_rules'):
 			try:
 				if not broker.strip():
 					raise ValueError('Configure Kafka para envio real')
